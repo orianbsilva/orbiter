@@ -15,7 +15,11 @@
 #include "imgui.h"
 #include "imgui_impl_vulkan.h"
 
+#ifdef _WIN32
 #include <wincodec.h>
+#else
+#include <stb_image.h>
+#endif
 #include <algorithm>
 #include <cstdio>
 #include <cstring>
@@ -215,6 +219,40 @@ bool ReadAllFileBytes(const char *path, std::vector<uint8_t> &outBytes)
 	return read == (size_t)len;
 }
 
+#ifndef _WIN32
+// Decodes BMP/PNG/JPEG/TGA/GIF to BGRA (stb_image stands in for the Windows Imaging Component).
+bool DecodeImageViaWIC(
+	const char *path,
+	std::vector<uint8_t> &outBgra,
+	uint32_t &outWidth,
+	uint32_t &outHeight,
+	bool &outHasAlpha)
+{
+	int w = 0, h = 0, comp = 0;
+	stbi_uc *px = stbi_load(path, &w, &h, &comp, 4);
+	if (!px)
+		return false;
+	if (w <= 0 || h <= 0) {
+		stbi_image_free(px);
+		return false;
+	}
+	const size_t numPx = (size_t)w * (size_t)h;
+	outBgra.resize(numPx * 4u);
+	outHasAlpha = false;
+	for (size_t i = 0; i < numPx; ++i) {
+		outBgra[i * 4 + 0] = px[i * 4 + 2];
+		outBgra[i * 4 + 1] = px[i * 4 + 1];
+		outBgra[i * 4 + 2] = px[i * 4 + 0];
+		outBgra[i * 4 + 3] = px[i * 4 + 3];
+		if (px[i * 4 + 3] < 255)
+			outHasAlpha = true;
+	}
+	stbi_image_free(px);
+	outWidth = (uint32_t)w;
+	outHeight = (uint32_t)h;
+	return true;
+}
+#else
 bool DecodeImageViaWIC(
 	const char *path,
 	std::vector<uint8_t> &outBgra,
@@ -312,6 +350,7 @@ bool DecodeImageViaWIC(
 	}
 	return true;
 }
+#endif // _WIN32
 
 bool BuildAuxMapFilename(char *out, size_t maxLen, const char *fname, const char *suffix)
 {

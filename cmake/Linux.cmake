@@ -84,7 +84,7 @@ set(Orbiter_core_src
 	D3dmath.cpp Log.cpp Util.cpp ZTreeMgr.cpp
 	DialogWin.cpp
 	# native platform layer (replaces the Win32 Launchpad, DirectInput, console, ...)
-	Platform/Win32OnSDL.cpp Platform/Di7frameSDL.cpp Platform/NativeStubs.cpp
+	Platform/Win32OnSDL.cpp Platform/Di7frameSDL.cpp Platform/NativeStubs.cpp Platform/PathInterpose.cpp
 )
 list(TRANSFORM Orbiter_core_src PREPEND ${ORB}/)
 
@@ -133,13 +133,27 @@ add_custom_target(CopyData ALL
 	COMMAND ${CMAKE_COMMAND} -E copy_directory ${CMAKE_SOURCE_DIR}/GravityModels/ ${CMAKE_BINARY_DIR}/GravityModels
 	COMMAND ${CMAKE_COMMAND} -E copy_directory ${CMAKE_SOURCE_DIR}/Kernels/ ${CMAKE_BINARY_DIR}/Kernels
 	COMMAND ${CMAKE_COMMAND} -E copy_directory ${CMAKE_SOURCE_DIR}/Flights/ ${CMAKE_BINARY_DIR}/Flights
+	# user interface fonts
+	COMMAND ${CMAKE_COMMAND} -E make_directory ${CMAKE_BINARY_DIR}/Fonts
+	COMMAND ${CMAKE_COMMAND} -E copy_if_different
+		${imgui_SOURCE_DIR}/misc/fonts/Roboto-Medium.ttf
+		${imgui_SOURCE_DIR}/misc/fonts/Cousine-Regular.ttf
+		${CMAKE_SOURCE_DIR}/Extern/imgui/fa-solid-900.ttf
+		${CMAKE_SOURCE_DIR}/Extern/imgui/Lekton-Bold.ttf
+		${CMAKE_SOURCE_DIR}/Extern/imgui/architext.regular.ttf
+		${CMAKE_BINARY_DIR}/Fonts
 )
 
-# Planet textures are large and distributed separately; point Orbiter at an existing set
+# Initial master configuration: Vulkan client active, optional external planet textures.
+# Orbiter rewrites this file itself, so it is only created when missing.
 set(ORBITER_PLANET_TEXTURE_INSTALL_DIR "" CACHE PATH "Directory holding the planet textures (optional)")
-if(ORBITER_PLANET_TEXTURE_INSTALL_DIR)
-	set(ORBITER_PLANET_TEXTURE_INSTALL_DIR_W "${ORBITER_PLANET_TEXTURE_INSTALL_DIR}")
-	configure_file(${ORB}/Orbiter.cfg.in ${CMAKE_BINARY_DIR}/Orbiter.cfg)
+if(NOT EXISTS ${CMAKE_BINARY_DIR}/Orbiter.cfg)
+	set(_cfg "; === ORBITER Master Configuration File ===\n")
+	if(ORBITER_PLANET_TEXTURE_INSTALL_DIR)
+		string(APPEND _cfg "PlanetTexDir = ${ORBITER_PLANET_TEXTURE_INSTALL_DIR}\n")
+	endif()
+	string(APPEND _cfg "\nACTIVE_MODULES\n  VulkanClient\nEND_MODULES\n")
+	file(WRITE ${CMAKE_BINARY_DIR}/Orbiter.cfg "${_cfg}")
 endif()
 
 # =====================================================================================
@@ -159,11 +173,25 @@ set(SPICE_BUILD TRUE)
 set(BUILD64 1)
 include_directories(${CMAKE_SOURCE_DIR}/Src/Compat/include ${ORBITER_SOURCE_SDK_INCLUDE_DIR} ${imgui_SOURCE_DIR})
 
+# Given a source directory and a target root, list the files found there and
+# the corresponding output files (same helper as in the top-level CMakeLists.txt)
+function(srcdir_to_tgtlist srcdir tgtroot srclist tgtlist)
+	file(GLOB_RECURSE infiles RELATIVE ${srcdir} ${srcdir}/*)
+	set(local_srclist ${infiles})
+	list(TRANSFORM local_srclist PREPEND "${srcdir}/")
+	set(local_tgtlist ${infiles})
+	list(TRANSFORM local_tgtlist PREPEND "${tgtroot}/")
+	set(srclist ${local_srclist} PARENT_SCOPE)
+	set(tgtlist ${local_tgtlist} PARENT_SCOPE)
+endfunction()
+
 add_subdirectory(Utils/meshc)
 set(ORBITER_TOOL_MESHC "$<TARGET_FILE:meshc>")
 
 add_subdirectory(Src/Celbody)
-set(ORBITER_NATIVE_VESSELS ShuttlePB DeltaGlider CACHE STRING "Vessel modules to build")
+# Dragonfly is left out: its instrument panel is drawn with legacy OpenGL (GLU)
+set(ORBITER_NATIVE_VESSELS Atlantis Carina DeltaGlider HST ISS LDEF Leonardo MMU Quadcopter ScriptVessel ShuttleA ShuttlePB Solarsail
+	CACHE STRING "Vessel modules to build")
 set(CMAKE_RUNTIME_OUTPUT_DIRECTORY ${ORBITER_BINARY_VESSEL_DIR})
 set(VESSEL_COMMON_DIR ${CMAKE_SOURCE_DIR}/Src/Vessel/Common)
 foreach(v ${ORBITER_NATIVE_VESSELS})
@@ -190,6 +218,55 @@ function(orbiter_fix_module_targets dir)
 	endforeach()
 endfunction()
 orbiter_fix_module_targets(${CMAKE_SOURCE_DIR}/Src/Celbody)
+# Atmosphere models are looked up below the directory of the body they belong to
+foreach(atm EarthAtm2006 EarthAtmJ71G EarthAtmNRLMSISE00 MarsAtm2006 VenusAtm2006)
+	string(REGEX MATCH "^(Earth|Mars|Venus)" body ${atm})
+	set_target_properties(${atm} PROPERTIES LIBRARY_OUTPUT_DIRECTORY ${ORBITER_BINARY_CELBODY_DIR}/${body}/Atmosphere)
+endforeach()
 foreach(v ${ORBITER_NATIVE_VESSELS})
 	orbiter_fix_module_targets(${CMAKE_SOURCE_DIR}/Src/Vessel/${v})
 endforeach()
+
+# =====================================================================================
+# Vulkan graphics client
+# =====================================================================================
+option(ORBITER_BUILD_VULKANCLIENT "Build the Vulkan graphics client" ON)
+if(ORBITER_BUILD_VULKANCLIENT)
+	include(FetchContent)
+	FetchContent_Declare(vulkan_headers GIT_REPOSITORY https://github.com/KhronosGroup/Vulkan-Headers.git
+		GIT_TAG vulkan-sdk-1.3.296.0 GIT_SHALLOW TRUE SOURCE_SUBDIR _noop_header_only)
+	FetchContent_Declare(volk GIT_REPOSITORY https://github.com/zeux/volk.git
+		GIT_TAG vulkan-sdk-1.3.296.0 GIT_SHALLOW TRUE SOURCE_SUBDIR _noop_header_only)
+	FetchContent_Declare(vk_bootstrap GIT_REPOSITORY https://github.com/charles-lunarg/vk-bootstrap.git
+		GIT_TAG v1.3.296 GIT_SHALLOW TRUE SOURCE_SUBDIR _noop_header_only)
+	FetchContent_Declare(vma GIT_REPOSITORY https://github.com/GPUOpen-LibrariesAndSDKs/VulkanMemoryAllocator.git
+		GIT_TAG v3.1.0 GIT_SHALLOW TRUE SOURCE_SUBDIR _noop_header_only)
+	FetchContent_MakeAvailable(vulkan_headers volk vk_bootstrap vma)
+
+	set(VK ${CMAKE_SOURCE_DIR}/OVP/VulkanClient)
+	file(GLOB VKCLIENT_SOURCES ${VK}/Vk*.cpp)
+	add_library(VulkanClient SHARED
+		${VKCLIENT_SOURCES}
+		${VK}/VulkanClient.cpp
+		${vk_bootstrap_SOURCE_DIR}/src/VkBootstrap.cpp
+		${imgui_SOURCE_DIR}/backends/imgui_impl_vulkan.cpp
+	)
+	target_include_directories(VulkanClient PRIVATE
+		${VK} ${VK}/Shaders
+		${CMAKE_SOURCE_DIR}/OVP
+		${ORBITER_SOURCE_SDK_INCLUDE_DIR}
+		${vulkan_headers_SOURCE_DIR}/include
+		${volk_SOURCE_DIR}
+		${vk_bootstrap_SOURCE_DIR}/src
+		${vma_SOURCE_DIR}/include
+		${imgui_SOURCE_DIR} ${imgui_SOURCE_DIR}/backends
+		${stb_SOURCE_DIR}
+	)
+	target_compile_definitions(VulkanClient PRIVATE VK_NO_PROTOTYPES IMGUI_IMPL_VULKAN_USE_VOLK)
+	find_package(PkgConfig REQUIRED)
+	pkg_check_modules(FONTCONFIG REQUIRED IMPORTED_TARGET fontconfig)
+	target_link_libraries(VulkanClient PRIVATE Orbitersdk stb_impl SDL3::SDL3 PkgConfig::FONTCONFIG Threads::Threads ${CMAKE_DL_LIBS})
+	set_target_properties(VulkanClient PROPERTIES
+		PREFIX ""
+		LIBRARY_OUTPUT_DIRECTORY ${ORBITER_BINARY_PLUGIN_DIR})
+endif()

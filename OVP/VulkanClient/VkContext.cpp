@@ -6,6 +6,10 @@
 // ==============================================================
 
 #include "VkContext.h"
+#ifndef _WIN32
+#include <SDL3/SDL.h>
+#include <SDL3/SDL_vulkan.h>
+#endif
 #include "VkLog.h"
 #include <vector>
 
@@ -153,6 +157,18 @@ bool VkContext::CreateInstance(bool enableValidation)
 	return true;
 }
 
+#ifndef _WIN32
+// The render window is an SDL window on non-Windows platforms.
+bool VkContext::CreateSurface(HWND hWnd)
+{
+	if (!SDL_Vulkan_CreateSurface(reinterpret_cast<SDL_Window *>(hWnd), instance.instance, nullptr, &surface)) {
+		VkLogErr("SDL_Vulkan_CreateSurface failed (%s)", SDL_GetError());
+		surface = VK_NULL_HANDLE;
+		return false;
+	}
+	return true;
+}
+#else
 bool VkContext::CreateSurface(HWND hWnd)
 {
 	VkWin32SurfaceCreateInfoKHR sci{};
@@ -168,6 +184,7 @@ bool VkContext::CreateSurface(HWND hWnd)
 	}
 	return true;
 }
+#endif
 
 bool VkContext::SelectPhysicalDevice(int deviceIdx)
 {

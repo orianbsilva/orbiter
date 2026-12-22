@@ -107,6 +107,8 @@ class AttitudeReference;
 // Interface for derived vessel class: ShuttleA
 // ==========================================================
 
+class PodTiltPreset;
+
 class ShuttleA: public VESSEL4 {
 	friend class PodTiltPreset;
 

@@ -2273,10 +2273,10 @@ void VkPad::StretchRegion(const skpRegion *rgn, const SURFHANDLE hSrc, const LPR
 	if (!client.IsValidSurface(src))
 		return;
 
-	const LONG ml = std::max(0L, rgn->intr.left - rgn->outr.left);
-	const LONG mr = std::max(0L, rgn->outr.right - rgn->intr.right);
-	const LONG mt = std::max(0L, rgn->intr.top - rgn->outr.top);
-	const LONG mb = std::max(0L, rgn->outr.bottom - rgn->intr.bottom);
+	const LONG ml = std::max<LONG>(0, rgn->intr.left - rgn->outr.left);
+	const LONG mr = std::max<LONG>(0, rgn->outr.right - rgn->intr.right);
+	const LONG mt = std::max<LONG>(0, rgn->intr.top - rgn->outr.top);
+	const LONG mb = std::max<LONG>(0, rgn->outr.bottom - rgn->intr.bottom);
 
 	const LONG dx[4] = {
 		out->left,

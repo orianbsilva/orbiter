@@ -71,6 +71,7 @@ void ApplyBorderlessWindow(HWND hWnd, const oapi::GraphicsClient::VIDEODATA *dat
 		SWP_SHOWWINDOW | SWP_FRAMECHANGED);
 }
 
+#ifdef _WIN32
 // Win32 surface hook required by ImGui_ImplVulkan when multi-viewports are enabled
 // (imgui_impl_win32.cpp lives in Orbiter.exe without Vulkan headers).
 int ImGuiWin32CreateVkSurface(ImGuiViewport *viewport, ImU64 vkInstance, const void *vkAllocator, ImU64 *outVkSurface)
@@ -85,6 +86,7 @@ int ImGuiWin32CreateVkSurface(ImGuiViewport *viewport, ImU64 vkInstance, const v
 		static_cast<const VkAllocationCallbacks *>(vkAllocator),
 		reinterpret_cast<VkSurfaceKHR *>(outVkSurface)));
 }
+#endif // _WIN32
 
 void CheckImGuiVkResult(VkResult err)
 {
@@ -200,24 +202,30 @@ bool VulkanClient::clbkInitialise()
 	if (g_vkConfig)
 		g_vkConfig->SyncFromCore(this);
 
+#ifdef _WIN32
 	if (LaunchpadVideoTab()) {
 		vtab = std::make_unique<VideoTab>(this, ModuleInstance(), OrbiterInstance(), LaunchpadVideoTab());
 		return vtab->Initialise();
 	}
+#endif
 
 	return true;
 }
 
 void VulkanClient::clbkRefreshVideoData()
 {
+#ifdef _WIN32
 	if (vtab)
 		vtab->UpdateConfigData();
+#endif
 }
 
 INT_PTR VulkanClient::LaunchpadVideoWndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
 {
+#ifdef _WIN32
 	if (vtab)
 		return vtab->WndProc(hWnd, uMsg, wParam, lParam);
+#endif
 	return FALSE;
 }
 
@@ -1052,7 +1060,9 @@ void VulkanClient::clbkImGuiInit()
 	// Keep ImGui inside the main swapchain. Detached Win32 Vulkan viewports are
 	// a DWM/Optimus clusterfuck (unowned popups vanish, owned ones eat input).
 	ImGui::GetIO().ConfigFlags &= ~ImGuiConfigFlags_ViewportsEnable;
+#ifdef _WIN32
 	ImGui::GetPlatformIO().Platform_CreateVkSurface = ImGuiWin32CreateVkSurface;
+#endif // other platforms: installed by the platform backend
 
 	imguiMainFormat     = swapchain->SceneFormat();
 	imguiViewportFormat = swapchain->SwapchainFormat();

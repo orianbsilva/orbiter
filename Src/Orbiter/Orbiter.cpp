@@ -422,7 +422,9 @@ HRESULT Orbiter::Create (HINSTANCE hInstance)
 
 	// Enable tab controls
 	InitCommonControls();
+#ifdef _WIN32
 	LoadLibrary ("riched20.dll");
+#endif
 
 	// parameter manager - parses from master config file
 	hInst = hInstance;

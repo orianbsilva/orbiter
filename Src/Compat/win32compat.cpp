@@ -9,6 +9,13 @@
 #include <filesystem>
 #include <system_error>
 #include <dlfcn.h>
+#include <dirent.h>
+#include <fcntl.h>
+#include <mutex>
+#include <unordered_map>
+#include <sys/stat.h>
+#include <sys/syscall.h>
+#include <unistd.h>
 #include <link.h>
 #include <map>
 #include <algorithm>
@@ -119,33 +126,78 @@ DWORD GetCurrentProcessId() { return (DWORD)getpid(); }
 // arbitrary letter case, ".dll"). NativePath maps such a name onto an existing
 // file where one can be found.
 // ----------------------------------------------------------------------
+
+// Directory listings keyed by lower-cased name, refreshed when the directory changes
+namespace {
+struct DirListing { struct timespec mtime{}; std::unordered_map<std::string, std::string> names; };
+std::mutex g_dirMutex;
+std::unordered_map<std::string, DirListing> g_dirCache;
+
+std::string Lower(std::string s)
+{
+	for (char &c : s) c = (char)tolower((unsigned char)c);
+	return s;
+}
+
+// Finds the entry of 'dir' that equals 'name' ignoring case. Caller holds g_dirMutex.
+bool FindIgnoringCase(const std::string &dir, const std::string &name, std::string &actual)
+{
+	struct stat st;
+	if (syscall(SYS_newfstatat, AT_FDCWD, dir.c_str(), &st, 0) != 0 || !S_ISDIR(st.st_mode)) return false;
+	DirListing &l = g_dirCache[dir];
+	if (l.names.empty() || l.mtime.tv_sec != st.st_mtim.tv_sec || l.mtime.tv_nsec != st.st_mtim.tv_nsec) {
+		l.names.clear();
+		l.mtime = st.st_mtim;
+		int fd = (int)syscall(SYS_openat, AT_FDCWD, dir.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+		if (fd < 0) return false;
+		if (DIR *d = fdopendir(fd)) {
+			while (struct dirent *e = readdir(d)) l.names.emplace(Lower(e->d_name), e->d_name);
+			closedir(d);
+		} else close(fd);
+	}
+	auto it = l.names.find(Lower(name));
+	if (it == l.names.end()) return false;
+	actual = it->second;
+	return true;
+}
+
+inline bool Exists(const std::string &p)
+{
+	struct stat st;
+	return syscall(SYS_newfstatat, AT_FDCWD, p.c_str(), &st, 0) == 0;
+}
+} // namespace
+
 std::string Win32Compat_NativePath(const char *winpath)
 {
 	std::string p(winpath ? winpath : "");
 	std::replace(p.begin(), p.end(), '\\', '/');
-	if (p.size() >= 2 && p[1] == ':') p.erase(0, 2); // drive letter
-	std::error_code ec;
-	if (p.empty() || fs::exists(p, ec)) return p;
+	if (p.size() >= 2 && p[1] == ':' && isalpha((unsigned char)p[0])) p.erase(0, 2); // drive letter
+	if (p.empty() || Exists(p)) return p;
 
 	// Resolve component by component, ignoring case
-	fs::path in(p), out = in.is_absolute() ? in.root_path() : fs::path();
-	for (const fs::path &comp : in.relative_path()) {
-		fs::path cand = out / comp;
-		if (comp == "." || comp == ".." || fs::exists(cand, ec)) { out = cand; continue; }
-		fs::path dir = out.empty() ? fs::path(".") : out;
-		bool found = false;
-		if (fs::is_directory(dir, ec)) {
-			std::string want = comp.string();
-			for (const auto &e : fs::directory_iterator(dir, ec)) {
-				std::string have = e.path().filename().string();
-				if (have.size() == want.size() && !strcasecmp(have.c_str(), want.c_str())) {
-					out /= have; found = true; break;
-				}
-			}
+	std::lock_guard<std::mutex> lock(g_dirMutex);
+	std::string out = p[0] == '/' ? "/" : "";
+	size_t pos = 0;
+	bool lost = false; // no existing prefix any more: keep the remainder as given
+	while (pos < p.size()) {
+		size_t end = p.find('/', pos);
+		if (end == std::string::npos) end = p.size();
+		std::string comp = p.substr(pos, end - pos);
+		pos = end + 1;
+		if (comp.empty()) continue;
+		std::string cand = out.empty() ? comp : (out.back() == '/' ? out + comp : out + "/" + comp);
+		if (!lost && comp != "." && comp != ".." && !Exists(cand)) {
+			std::string actual;
+			if (FindIgnoringCase(out.empty() ? "." : out, comp, actual))
+				cand = out.empty() ? actual : (out.back() == '/' ? out + actual : out + "/" + actual);
+			else
+				lost = true;
 		}
-		if (!found) out = cand; // keep the rest as given
+		out = cand;
 	}
-	return out.string();
+	if (p.back() == '/' && !out.empty() && out.back() != '/') out += '/';
+	return out;
 }
 
 static LibraryHook g_onLoad = nullptr, g_onUnload = nullptr;

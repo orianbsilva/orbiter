@@ -6,6 +6,9 @@
 // ==============================================================
 
 #include "VkVVessel.h"
+#ifndef _WIN32
+#define GetClassNameA GetClassName // <windows.h> renames VESSEL::GetClassName on Windows only
+#endif
 #include "VkMesh.h"
 #include "VkMeshMgr.h"
 #include "VkMeshRenderer.h"

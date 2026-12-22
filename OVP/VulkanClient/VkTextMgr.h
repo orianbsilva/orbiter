@@ -17,6 +17,7 @@
 class VkContext;
 class VkSwapchain;
 class VkSurfNative;
+namespace VkFontCache { struct Key; }
 
 /**
  * \brief Placement of one character inside the glyph atlas.
@@ -46,6 +47,10 @@ public:
 
 	/// Rasterizes the atlas. The caller keeps ownership of \a hFont.
 	bool Init(HFONT hFont, float spacing = 0.0f);
+#ifndef _WIN32
+	/// Rasterizes the atlas from a font file matching \a key (FreeType-free path: fontconfig + stb_truetype).
+	bool Init(const VkFontCache::Key &key);
+#endif
 
 	const TEXTMETRICA &Metrics() const { return tm; }
 	const LOGFONTA &LogFont() const { return lf; }

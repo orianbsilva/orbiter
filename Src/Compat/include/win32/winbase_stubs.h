@@ -177,7 +177,7 @@ inline int     lstrlenA(const char *s) { return s ? (int)strlen(s) : 0; }
 #define lstrcmpi strcasecmp
 inline BOOL    PostThreadMessageA(DWORD, UINT, WPARAM, LPARAM) { return FALSE; }
 inline DWORD   GetWindowThreadProcessId(HWND, DWORD *pid) { if (pid) *pid = 0; return 0; }
-inline BOOL    GetClassInfoA(HINSTANCE, LPCSTR, WNDCLASS *) { return FALSE; }
+inline BOOL    GetClassInfoA(HINSTANCE, LPCSTR, WNDCLASS *wc) { if (wc) *wc = WNDCLASS{}; return FALSE; }
 inline BOOL    UnregisterClassA(LPCSTR, HINSTANCE) { return TRUE; }
 #define CreateWindowA(cls, name, style, x, y, w, h, parent, menu, inst, param) CreateWindowExA(0, cls, name, style, x, y, w, h, parent, menu, inst, param)
 #define CreateWindow CreateWindowA
@@ -275,6 +275,25 @@ inline int      FillRect(HDC, const RECT *, HBRUSH) { return 1; }
 inline BOOL     BitBlt(HDC, int, int, int, int, HDC, int, int, DWORD) { return TRUE; }
 inline BOOL     StretchBlt(HDC, int, int, int, int, HDC, int, int, int, int, DWORD) { return TRUE; }
 inline HDC      CreateCompatibleDC(HDC) { return nullptr; }
+inline HBITMAP  CreateDIBSection(HDC, const BITMAPINFO *, UINT, void **bits, HANDLE, DWORD) { if (bits) *bits = nullptr; return nullptr; }
+inline BOOL     GdiFlush() { return TRUE; }
+inline BOOL     ValidateRect(HWND, const RECT *) { return TRUE; }
+inline HRSRC    FindResourceA(HMODULE, LPCSTR, LPCSTR) { return nullptr; }
+inline HGLOBAL  LoadResource(HMODULE, HRSRC) { return nullptr; }
+inline LPVOID   LockResource(HGLOBAL) { return nullptr; }
+inline DWORD    SizeofResource(HMODULE, HRSRC) { return 0; }
+inline BOOL     OpenClipboard(HWND) { return FALSE; }
+inline BOOL     EmptyClipboard() { return FALSE; }
+inline BOOL     CloseClipboard() { return FALSE; }
+inline HANDLE   SetClipboardData(UINT, HANDLE) { return nullptr; }
+inline int      SetStretchBltMode(HDC, int) { return 0; }
+#define HALFTONE 4
+#define CF_BITMAP 2
+#define CLIP_STROKE_PRECIS 2
+#define MB_ERR_INVALID_CHARS 8
+#define SPI_GETWORKAREA 0x0030
+#define SM_XVIRTUALSCREEN 76
+#define SM_YVIRTUALSCREEN 77
 inline HBITMAP  CreateCompatibleBitmap(HDC, int, int) { return nullptr; }
 inline HPEN     CreatePen(int, int, COLORREF) { return nullptr; }
 inline HBRUSH   CreateSolidBrush(COLORREF) { return nullptr; }

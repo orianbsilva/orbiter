@@ -94,3 +94,16 @@ void RegisterHtmlCtrl (HINSTANCE hInstance, BOOL active) {}
 void CustomCtrl::RegisterClass (HINSTANCE hInstance) {}
 void oapiRegisterCustomControls (HINSTANCE hInst) {}
 void oapiUnregisterCustomControls (HINSTANCE hInst) {}
+
+// ----------------------------------------------------------------------
+// class LaunchpadItem: add-on defined entries of the Launchpad "Extra" tab
+// (interface in OrbiterAPI.h). Add-ons can still create and register them;
+// there is no dialog to open them from.
+// ----------------------------------------------------------------------
+LaunchpadItem::LaunchpadItem () { hItem = 0; }
+LaunchpadItem::~LaunchpadItem () {}
+char *LaunchpadItem::Name () { return 0; }
+char *LaunchpadItem::Description () { return 0; }
+bool LaunchpadItem::OpenDialog (HINSTANCE hInst, HWND hLaunchpad, int resId, DLGPROC pDlg) { return false; }
+bool LaunchpadItem::clbkOpen (HWND hLaunchpad) { return false; }
+int LaunchpadItem::clbkWriteConfig () { return 0; }

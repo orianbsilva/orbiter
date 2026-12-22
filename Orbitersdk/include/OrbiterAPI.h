@@ -51,7 +51,8 @@ extern "C" {
 #pragma warning(disable: 4201)
 
 // Message loop return type - maintain backward compatibility for 32-bit
-#ifdef _WIN64
+// (pointer-sized everywhere else: MFD message handlers return object pointers through it)
+#if defined(_WIN64) || !defined(_WIN32)
 #define OAPI_MSGTYPE LRESULT
 #else
 #define OAPI_MSGTYPE int
