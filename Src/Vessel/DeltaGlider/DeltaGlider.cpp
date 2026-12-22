@@ -36,7 +36,7 @@
 #include <stdio.h>
 #include <math.h>
 #include <time.h>
-#include "OrbiterSDK.h"
+#include "Orbitersdk.h"
 #include <imgui.h>
 
 using std::min;

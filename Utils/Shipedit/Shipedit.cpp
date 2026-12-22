@@ -5,10 +5,10 @@
 //
 
 #include <fstream>
-#include "stdafx.h"
+#include "StdAfx.h"
 #include "Shipedit.h"
 #include "ShipeditDlg.h"
-#include "TransformDlg.h"
+#include "transformdlg.h"
 
 using namespace std;
 

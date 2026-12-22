@@ -2,14 +2,14 @@
 // Licensed under the MIT License
 
 #include "instruments.h"
-#include < GL\gl.h >                                
-#include < GL\glu.h >
+#include < GL/gl.h >                                
+#include < GL/glu.h >
 #include "vectors.h"        
 #include "panel.cpp"
 #include "math.h"
 #include "resource.h"
-#include "orbitersdk.h"
-#include "dragonfly.h"
+#include "Orbitersdk.h"
+#include "Dragonfly.h"
 
 using std::min;
 

@@ -9,7 +9,7 @@
 
 #define STRICT
 
-#include "D3D9util.h"
+#include "D3D9Util.h"
 #include "AABBUtil.h"
 #include "D3D9Client.h"
 #include "VectorHelpers.h"

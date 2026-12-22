@@ -14,7 +14,7 @@
 #include "Mesh.h"
 #include "D3D9Client.h"
 #include "D3D9Util.h"
-#include "vObject.h"
+#include "VObject.h"
 
 #define ENVCAM_OMIT_ATTC		0x0001
 #define ENVCAM_OMIT_DOCKS		0x0002

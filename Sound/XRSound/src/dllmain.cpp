@@ -1,5 +1,5 @@
 // dllmain.cpp : Defines the entry point for the DLL application.
-#include "stdafx.h"
+#include "StdAfx.h"
 #include <crtdbg.h>
 
 BOOL APIENTRY DllMain( HMODULE hModule,

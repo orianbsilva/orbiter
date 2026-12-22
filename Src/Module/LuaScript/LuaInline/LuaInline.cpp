@@ -22,7 +22,7 @@
 
 #define STRICT
 #define ORBITER_MODULE
-#include "orbitersdk.h"
+#include "Orbitersdk.h"
 #include "LuaInline.h"
 #include <direct.h>
 #include <process.h>

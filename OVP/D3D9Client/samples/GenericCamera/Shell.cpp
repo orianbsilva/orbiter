@@ -13,7 +13,7 @@
 // =================================================================================
 
 
-#include "mfdapi.h"
+#include "MFDAPI.h"
 #include "Shell.h"
 
 // Header of true MFD

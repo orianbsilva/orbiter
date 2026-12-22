@@ -21,11 +21,11 @@
 #include <set>
 #include <vector>
 extern "C" {
-#include <lua/lua.h>
-#include <lua/lualib.h>
-#include <lua/lauxlib.h>
+#include <Lua/lua.h>
+#include <Lua/lualib.h>
+#include <Lua/lauxlib.h>
 }
-#include "orbitersdk.h"
+#include "Orbitersdk.h"
 #include <filesystem>
 namespace fs = std::filesystem;
 

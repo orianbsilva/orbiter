@@ -7,7 +7,7 @@
 #include <stdio.h>
 #include "OrbiterAPI.h"
 #include "DlgMgr.h"
-#include "Resource.h"
+#include "resource.h"
 #include "Orbiter.h"
 #include "Log.h"
 #include "imgui.h"
