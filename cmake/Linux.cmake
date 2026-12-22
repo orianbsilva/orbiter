@@ -165,6 +165,7 @@ target_include_directories(Orbitersdk PUBLIC
 	${ORBITER_SOURCE_SDK_INCLUDE_DIR} ${imgui_SOURCE_DIR} ${implot_SOURCE_DIR} ${CMAKE_SOURCE_DIR}/Src/Compat/include)
 
 add_library(DlgCtrl STATIC ${CMAKE_SOURCE_DIR}/Src/Compat/dlgctrl_native.cpp)
+target_include_directories(DlgCtrl PRIVATE ${ORBITER_SOURCE_SDK_INCLUDE_DIR} ${CMAKE_SOURCE_DIR}/Src/Compat/include)
 
 set(OrbiterTgt Orbiter)
 set(ORBITER_LIB "")

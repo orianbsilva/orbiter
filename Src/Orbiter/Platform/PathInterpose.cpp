@@ -91,6 +91,32 @@ int open64(const char *path, int flags, ...)
 	return next(Mapped(path).path, flags, mode);
 }
 
+// The C++ runtime's directory iteration and status queries use the *at forms
+int openat(int dirfd, const char *path, int flags, ...)
+{
+	static auto next = Next<int (*)(int, const char *, int, ...)>("openat");
+	mode_t mode = 0;
+	if (flags & (O_CREAT | O_TMPFILE)) { va_list ap; va_start(ap, flags); mode = va_arg(ap, mode_t); va_end(ap); }
+	if (dirfd != AT_FDCWD) return next(dirfd, path, flags, mode);
+	return next(dirfd, Mapped(path).path, flags, mode);
+}
+
+int openat64(int dirfd, const char *path, int flags, ...)
+{
+	static auto next = Next<int (*)(int, const char *, int, ...)>("openat64");
+	mode_t mode = 0;
+	if (flags & (O_CREAT | O_TMPFILE)) { va_list ap; va_start(ap, flags); mode = va_arg(ap, mode_t); va_end(ap); }
+	if (dirfd != AT_FDCWD) return next(dirfd, path, flags, mode);
+	return next(dirfd, Mapped(path).path, flags, mode);
+}
+
+int fstatat(int dirfd, const char *path, struct stat *st, int flags)
+{
+	static auto next = Next<int (*)(int, const char *, struct stat *, int)>("fstatat");
+	if (dirfd != AT_FDCWD) return next(dirfd, path, st, flags);
+	return next(dirfd, Mapped(path).path, st, flags);
+}
+
 int stat(const char *path, struct stat *st)
 {
 	static auto next = Next<int (*)(const char *, struct stat *)>("stat");
