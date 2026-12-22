@@ -360,6 +360,8 @@
 #define SB_PAGEDOWN      3
 #define SB_THUMBPOSITION 4
 #define SB_THUMBTRACK    5
+#define SB_LINELEFT      0
+#define SB_LINERIGHT     1
 #define SB_TOP           6
 #define SB_BOTTOM        7
 #define SB_ENDSCROLL     8

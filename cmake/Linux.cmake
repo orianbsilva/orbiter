@@ -119,3 +119,77 @@ target_link_libraries(Orbiter PUBLIC win32compat stb_impl zlib lua SDL3::SDL3)
 string(TIMESTAMP DATE "%d %b %Y")
 string(TIMESTAMP VERSION "%y%m%d")
 configure_file(${ORB}/about.hpp.in ${CMAKE_CURRENT_BINARY_DIR}/Src/Orbiter/about.hpp @ONLY)
+
+# =====================================================================================
+# Runtime environment: the build directory doubles as the Orbiter root directory
+# =====================================================================================
+add_custom_target(CopyData ALL
+	COMMAND ${CMAKE_COMMAND} -E copy_directory ${CMAKE_SOURCE_DIR}/BinAssets/ ${CMAKE_BINARY_DIR}
+	COMMAND ${CMAKE_COMMAND} -E copy_directory ${CMAKE_SOURCE_DIR}/Scenarios/ ${CMAKE_BINARY_DIR}/Scenarios
+	COMMAND ${CMAKE_COMMAND} -E copy_directory ${CMAKE_SOURCE_DIR}/Textures/ ${ORBITER_BINARY_TEXTURES_DIR}
+	COMMAND ${CMAKE_COMMAND} -E copy_directory ${CMAKE_SOURCE_DIR}/Meshes/ ${CMAKE_BINARY_DIR}/Meshes
+	COMMAND ${CMAKE_COMMAND} -E copy_directory ${CMAKE_SOURCE_DIR}/Script/ ${CMAKE_BINARY_DIR}/Script
+	COMMAND ${CMAKE_COMMAND} -E copy_directory ${CMAKE_SOURCE_DIR}/Config/ ${CMAKE_BINARY_DIR}/Config
+	COMMAND ${CMAKE_COMMAND} -E copy_directory ${CMAKE_SOURCE_DIR}/GravityModels/ ${CMAKE_BINARY_DIR}/GravityModels
+	COMMAND ${CMAKE_COMMAND} -E copy_directory ${CMAKE_SOURCE_DIR}/Kernels/ ${CMAKE_BINARY_DIR}/Kernels
+	COMMAND ${CMAKE_COMMAND} -E copy_directory ${CMAKE_SOURCE_DIR}/Flights/ ${CMAKE_BINARY_DIR}/Flights
+)
+
+# Planet textures are large and distributed separately; point Orbiter at an existing set
+set(ORBITER_PLANET_TEXTURE_INSTALL_DIR "" CACHE PATH "Directory holding the planet textures (optional)")
+if(ORBITER_PLANET_TEXTURE_INSTALL_DIR)
+	set(ORBITER_PLANET_TEXTURE_INSTALL_DIR_W "${ORBITER_PLANET_TEXTURE_INSTALL_DIR}")
+	configure_file(${ORB}/Orbiter.cfg.in ${CMAKE_BINARY_DIR}/Orbiter.cfg)
+endif()
+
+# =====================================================================================
+# Add-on modules (shared objects loaded by the core at run time)
+# =====================================================================================
+# Modules resolve the Orbiter API and Dear ImGui from the executable's exported symbols.
+add_library(Orbitersdk STATIC ${CMAKE_SOURCE_DIR}/Src/Orbitersdk/Orbitersdk.cpp)
+target_include_directories(Orbitersdk PUBLIC
+	${ORBITER_SOURCE_SDK_INCLUDE_DIR} ${imgui_SOURCE_DIR} ${implot_SOURCE_DIR} ${CMAKE_SOURCE_DIR}/Src/Compat/include)
+
+add_library(DlgCtrl STATIC ${CMAKE_SOURCE_DIR}/Src/Compat/dlgctrl_native.cpp)
+
+set(OrbiterTgt Orbiter)
+set(ORBITER_LIB "")
+set(ORBITER_SDK_LIB Orbitersdk)
+set(SPICE_BUILD TRUE)
+set(BUILD64 1)
+include_directories(${CMAKE_SOURCE_DIR}/Src/Compat/include ${ORBITER_SOURCE_SDK_INCLUDE_DIR} ${imgui_SOURCE_DIR})
+
+add_subdirectory(Utils/meshc)
+set(ORBITER_TOOL_MESHC "$<TARGET_FILE:meshc>")
+
+add_subdirectory(Src/Celbody)
+set(ORBITER_NATIVE_VESSELS ShuttlePB DeltaGlider CACHE STRING "Vessel modules to build")
+set(CMAKE_RUNTIME_OUTPUT_DIRECTORY ${ORBITER_BINARY_VESSEL_DIR})
+set(VESSEL_COMMON_DIR ${CMAKE_SOURCE_DIR}/Src/Vessel/Common)
+foreach(v ${ORBITER_NATIVE_VESSELS})
+	add_subdirectory(Src/Vessel/${v})
+endforeach()
+
+# The module build scripts place DLLs with CMAKE_RUNTIME_OUTPUT_DIRECTORY; shared objects
+# are "library" artefacts, so mirror that setting, and drop the "lib" prefix.
+function(orbiter_fix_module_targets dir)
+	get_property(tgts DIRECTORY ${dir} PROPERTY BUILDSYSTEM_TARGETS)
+	foreach(t ${tgts})
+		get_target_property(type ${t} TYPE)
+		if(type STREQUAL "SHARED_LIBRARY" OR type STREQUAL "MODULE_LIBRARY")
+			get_target_property(out ${t} RUNTIME_OUTPUT_DIRECTORY)
+			if(out)
+				set_target_properties(${t} PROPERTIES LIBRARY_OUTPUT_DIRECTORY ${out})
+			endif()
+			set_target_properties(${t} PROPERTIES PREFIX "")
+		endif()
+	endforeach()
+	get_property(subs DIRECTORY ${dir} PROPERTY SUBDIRECTORIES)
+	foreach(s ${subs})
+		orbiter_fix_module_targets(${s})
+	endforeach()
+endfunction()
+orbiter_fix_module_targets(${CMAKE_SOURCE_DIR}/Src/Celbody)
+foreach(v ${ORBITER_NATIVE_VESSELS})
+	orbiter_fix_module_targets(${CMAKE_SOURCE_DIR}/Src/Vessel/${v})
+endforeach()

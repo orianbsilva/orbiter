@@ -9,6 +9,9 @@
 #include <filesystem>
 #include <system_error>
 #include <dlfcn.h>
+#include <link.h>
+#include <map>
+#include <algorithm>
 #include <limits.h>
 #include <string>
 
@@ -47,7 +50,14 @@ int MessageBoxA(HWND, const char *text, const char *caption, UINT type)
 DWORD GetModuleFileNameA(HMODULE hModule, char *buf, DWORD size)
 {
 	if (!buf || !size) return 0;
-	if (hModule) { buf[0] = 0; return 0; }
+	buf[0] = 0;
+	if (hModule) {
+		struct link_map *lm = nullptr;
+		if (dlinfo((void *)hModule, RTLD_DI_LINKMAP, &lm) != 0 || !lm || !lm->l_name) return 0;
+		strncpy(buf, lm->l_name, size - 1);
+		buf[size - 1] = 0;
+		return (DWORD)strlen(buf);
+	}
 	ssize_t n = readlink("/proc/self/exe", buf, size - 1);
 	if (n < 0) n = 0;
 	buf[n] = 0;
@@ -104,13 +114,81 @@ void GetSystemTime(SYSTEMTIME *st) { FillSystemTime(st, false); }
 DWORD GetCurrentThreadId() { return (DWORD)std::hash<std::thread::id>()(std::this_thread::get_id()); }
 DWORD GetCurrentProcessId() { return (DWORD)getpid(); }
 
+// ----------------------------------------------------------------------
+// Paths: Orbiter data and add-ons name files the Windows way (backslashes,
+// arbitrary letter case, ".dll"). NativePath maps such a name onto an existing
+// file where one can be found.
+// ----------------------------------------------------------------------
+std::string Win32Compat_NativePath(const char *winpath)
+{
+	std::string p(winpath ? winpath : "");
+	std::replace(p.begin(), p.end(), '\\', '/');
+	if (p.size() >= 2 && p[1] == ':') p.erase(0, 2); // drive letter
+	std::error_code ec;
+	if (p.empty() || fs::exists(p, ec)) return p;
+
+	// Resolve component by component, ignoring case
+	fs::path in(p), out = in.is_absolute() ? in.root_path() : fs::path();
+	for (const fs::path &comp : in.relative_path()) {
+		fs::path cand = out / comp;
+		if (comp == "." || comp == ".." || fs::exists(cand, ec)) { out = cand; continue; }
+		fs::path dir = out.empty() ? fs::path(".") : out;
+		bool found = false;
+		if (fs::is_directory(dir, ec)) {
+			std::string want = comp.string();
+			for (const auto &e : fs::directory_iterator(dir, ec)) {
+				std::string have = e.path().filename().string();
+				if (have.size() == want.size() && !strcasecmp(have.c_str(), want.c_str())) {
+					out /= have; found = true; break;
+				}
+			}
+		}
+		if (!found) out = cand; // keep the rest as given
+	}
+	return out.string();
+}
+
+static LibraryHook g_onLoad = nullptr, g_onUnload = nullptr;
+static std::map<void *, int> g_libRefs;
+
+void Win32Compat_SetLibraryHooks(LibraryHook onLoad, LibraryHook onUnload)
+{
+	g_onLoad = onLoad;
+	g_onUnload = onUnload;
+}
+
+// Loads a module. A ".dll" name is tried as ".so". The load hook runs once per
+// module, standing in for DllMain(DLL_PROCESS_ATTACH).
 HMODULE LoadLibraryA(const char *path)
 {
-	void *h = dlopen(path, RTLD_NOW | RTLD_GLOBAL);
-	if (!h) fprintf(stderr, "LoadLibrary(%s): %s\n", path, dlerror());
+	std::string p = Win32Compat_NativePath(path);
+	std::error_code ec;
+	if (p.size() > 4 && !strcasecmp(p.c_str() + p.size() - 4, ".dll")) {
+		std::string so = Win32Compat_NativePath((p.substr(0, p.size() - 4) + ".so").c_str());
+		if (fs::exists(so, ec)) p = so;
+	}
+	if (p.find('/') == std::string::npos && fs::exists(p, ec)) p = "./" + p; // never search system paths for local files
+	void *h = dlopen(p.c_str(), RTLD_NOW | RTLD_LOCAL);
+	if (!h) {
+		fprintf(stderr, "LoadLibrary(%s): %s\n", p.c_str(), dlerror());
+		SetLastError(126); // ERROR_MOD_NOT_FOUND
+		return nullptr;
+	}
+	if (g_libRefs[h]++ == 0 && g_onLoad) g_onLoad((HMODULE)h);
 	return (HMODULE)h;
 }
-BOOL FreeLibrary(HMODULE hModule) { return hModule && dlclose((void *)hModule) == 0; }
+
+BOOL FreeLibrary(HMODULE hModule)
+{
+	if (!hModule) return FALSE;
+	auto it = g_libRefs.find((void *)hModule);
+	if (it != g_libRefs.end() && --it->second == 0) {
+		if (g_onUnload) g_onUnload(hModule);
+		g_libRefs.erase(it);
+	}
+	return dlclose((void *)hModule) == 0;
+}
+
 FARPROC GetProcAddress(HMODULE hModule, const char *name)
 {
 	return (FARPROC)dlsym(hModule ? (void *)hModule : RTLD_DEFAULT, name);

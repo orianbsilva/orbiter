@@ -21,6 +21,7 @@
 
 #define STRICT 1
 
+#include <memory>
 #include "Orbitersdk.h"
 #include "../Common/Instrument.h"
 
@@ -173,6 +174,8 @@ class DlgControl;
 // ==========================================================
 // Interface for derived vessel class: DeltaGlider
 // ==========================================================
+
+class FuelMFD;
 
 class DeltaGlider: public ComponentVessel {
 	friend class FuelMFD;

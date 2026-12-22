@@ -241,6 +241,7 @@ struct IDirect3DDevice7 {
 	ORBITER_D3D7_INERT(SetTextureStageState) ORBITER_D3D7_INERT(GetTextureStageState) ORBITER_D3D7_INERT(SetLight)
 	ORBITER_D3D7_INERT(LightEnable) ORBITER_D3D7_INERT(GetCaps) ORBITER_D3D7_INERT(SetViewport) ORBITER_D3D7_INERT(GetViewport)
 	ORBITER_D3D7_INERT(Clear) ORBITER_D3D7_INERT(BeginScene) ORBITER_D3D7_INERT(EndScene)
+	ORBITER_D3D7_INERT(ComputeSphereVisibility)
 };
 struct IDirectDrawClipper { ORBITER_D3D7_INERT(Release) };
 struct IDirectDrawGammaControl { ORBITER_D3D7_INERT(Release) };
@@ -251,5 +252,14 @@ typedef IDirectDraw7 *LPDIRECTDRAW7;
 typedef IDirectDrawSurface7 *LPDIRECTDRAWSURFACE7;
 typedef IDirectDrawClipper *LPDIRECTDRAWCLIPPER;
 typedef IDirectDrawGammaControl *LPDIRECTDRAWGAMMACONTROL;
+
+
+// Legacy D3D7 constants referenced by the mesh code
+#ifndef D3DSTATUS_DEFAULT
+#define D3DSTATUS_DEFAULT 0x00003FFFu
+#define D3DWRAP_U 0x00000001u
+#define D3DWRAP_V 0x00000002u
+#define D3DRENDERSTATE_WRAP0 ((D3DRENDERSTATETYPE)128)
+#endif
 
 #endif // ORBITER_COMPAT_D3D_H

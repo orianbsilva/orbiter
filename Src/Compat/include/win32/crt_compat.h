@@ -183,4 +183,17 @@ inline void _splitpath(const char *path, char *drive, char *dir, char *fname, ch
 	if (ext) strcpy(ext, dot ? dot : "");
 }
 
+// _fullpath: absolute form of a (Windows-style) relative path
+static inline char *_fullpath(char *abs, const char *rel, size_t n)
+{
+	char tmp[4096], res[4096];
+	size_t i = 0;
+	for (; rel && rel[i] && i < sizeof(tmp) - 1; i++) tmp[i] = rel[i] == '\\' ? '/' : rel[i];
+	tmp[i] = 0;
+	if (!realpath(tmp, res)) return NULL;
+	if (!abs) return strdup(res);
+	if (strlen(res) + 1 > n) return NULL;
+	return strcpy(abs, res);
+}
+
 #endif // ORBITER_COMPAT_CRT_H

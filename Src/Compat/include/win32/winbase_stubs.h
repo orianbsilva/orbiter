@@ -33,6 +33,17 @@ BOOL   FreeLibrary(HMODULE hModule);
 FARPROC GetProcAddress(HMODULE hModule, const char *name);
 HMODULE GetModuleHandleA(const char *name);
 
+
+// Extensions of the stand-in layer (not Win32)
+#ifdef __cplusplus
+#include <string>
+// Maps a Windows-style file name (backslashes, any letter case) onto an existing file if there is one.
+std::string Win32Compat_NativePath(const char *winpath);
+#endif
+typedef void (*LibraryHook)(HMODULE);
+// Called once after a module has been loaded / before it is unloaded (the role DllMain has on Windows).
+void Win32Compat_SetLibraryHooks(LibraryHook onLoad, LibraryHook onUnload);
+
 #define OutputDebugString    OutputDebugStringA
 #define MessageBox           MessageBoxA
 #define GetModuleFileName    GetModuleFileNameA
@@ -65,6 +76,7 @@ inline HWND    GetParent(HWND) { return nullptr; }
 inline BOOL    SetForegroundWindow(HWND) { return TRUE; }
 inline HWND    GetDesktopWindow() { return nullptr; }
 inline HWND    GetDlgItem(HWND, int) { return nullptr; }
+inline int     GetDlgCtrlID(HWND) { return 0; }
 inline BOOL    MoveWindow(HWND, int, int, int, int, BOOL) { return TRUE; }
 inline BOOL    InvalidateRect(HWND, const RECT *, BOOL) { return TRUE; }
 inline BOOL    SetDlgItemTextA(HWND, int, const char *) { return TRUE; }

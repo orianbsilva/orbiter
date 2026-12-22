@@ -256,6 +256,12 @@ int main (int argc, char *argv[])
 		fs::path exe = fs::read_symlink ("/proc/self/exe", ec);
 		if (!ec) fs::current_path (exe.parent_path(), ec);
 	}
+	// Stand-in for DllMain: initialise modules as they are loaded
+	{
+		OAPIFUNC void InitLib (HINSTANCE hModule);
+		OAPIFUNC void ExitLib (HINSTANCE hModule);
+		Win32Compat_SetLibraryHooks (InitLib, ExitLib);
+	}
 	return WinMain (NULL, NULL, cmdline.data(), 0);
 }
 #endif

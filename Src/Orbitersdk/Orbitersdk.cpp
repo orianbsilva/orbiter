@@ -13,6 +13,7 @@
 #define DLLCLBK extern "C" __declspec(dllexport)
 #define OAPIFUNC __declspec(dllimport)
 
+#ifdef _WIN32
 BOOL WINAPI DllMain (HINSTANCE hModule,
 					 DWORD ul_reason_for_call,
 					 LPVOID lpReserved)
@@ -33,6 +34,7 @@ BOOL WINAPI DllMain (HINSTANCE hModule,
 	}
 	return TRUE;
 }
+#endif // _WIN32: on other platforms the Orbiter module loader calls InitLib/ExitLib itself
 
 int oapiGetModuleVersion ()
 {
