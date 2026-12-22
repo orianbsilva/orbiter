@@ -2364,6 +2364,8 @@ public:
 // class CameraMode and subclasses
 // ======================================================================
 
+class Camera;
+
 class OAPIFUNC CameraMode {
 friend class Camera;
 public:

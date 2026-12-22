@@ -43,7 +43,7 @@ public:
 };
 
 class Pane;
-class oapi::GraphicsClient;
+namespace oapi { class GraphicsClient; }
 
 static char work_kstate[256];
 inline char *KstateSet (int key) {
@@ -55,6 +55,9 @@ inline char *KstateSet (int key) {
 // =======================================================================
 // class Instrument
 // base class for virtual instrument types
+
+class MFD;
+class MFD2;
 
 class Instrument {
 	friend class MFD;

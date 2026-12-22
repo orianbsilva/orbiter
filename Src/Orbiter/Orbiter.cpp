@@ -154,6 +154,7 @@ HANDLE hConsoleMutex = 0;
 // _matherr()
 // trap global math exceptions
 
+#ifdef _WIN32
 int _matherr(struct _exception *except )
 {
 	if (!strcmp (except->name, "acos")) {
@@ -162,6 +163,7 @@ int _matherr(struct _exception *except )
 	}
 	return 0;
 }
+#endif // _WIN32
 
 
 // Hacky class to handle playback annotations without breaking the old ABI

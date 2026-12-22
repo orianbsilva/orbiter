@@ -18,6 +18,8 @@ struct TimeJumpData;
 Vector SingleGacc (const Vector &rpos, const CelestialBody *body);
 Vector SingleGacc_perturbation (const Vector &rpos, const CelestialBody *body);
 
+class Body;
+
 class PlanetarySystem {
 	friend class Body;
 	friend class SuperVessel;

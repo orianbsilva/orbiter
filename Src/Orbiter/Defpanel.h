@@ -17,6 +17,8 @@
 // =======================================================================
 // class DefaultPanel
 
+class Pane;
+
 class DefaultPanel {
 	friend class Pane;
 

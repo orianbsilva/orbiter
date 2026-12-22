@@ -16,6 +16,8 @@
 // =======================================================================
 // class Panel
 
+class Pane;
+
 class Panel {
 	friend class Pane;
 

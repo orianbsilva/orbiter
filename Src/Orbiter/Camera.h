@@ -49,6 +49,8 @@ typedef enum {
 	CAMERA_MANUAL
 } CamAction;
 
+class Orbiter;
+
 class Camera {
 	friend class Orbiter;
 

@@ -42,7 +42,7 @@ else()
 endif()
 
 # This is important for building using vs generator (jarmonik)
-if (NOT ${CMAKE_GENERATOR} STREQUAL "Ninja")
+if (MSVC AND NOT ${CMAKE_GENERATOR} STREQUAL "Ninja")
 	add_compile_options(/MP)
 endif()
 
@@ -108,6 +108,12 @@ set(Qt5_x64_DIR
 	PATH
 	"Qt5-x64 installation path."
 )
+
+# Native (non-Windows) build: described separately, see cmake/Linux.cmake
+if(NOT WIN32)
+	include(cmake/Linux.cmake)
+	return()
+endif()
 
 if(MSVC)
   add_compile_options(/we4311 /DNOMINMAX)

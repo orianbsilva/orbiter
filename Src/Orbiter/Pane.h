@@ -42,6 +42,16 @@ struct MFDspec {        // panel MFD specs
 // =======================================================================
 // class Pane
 
+class HUD_Orbit;
+class HUD_Surface;
+class HUD_Docking;
+class Instrument;
+class DefaultPanel;
+class Panel2D;
+class Panel;
+class VirtualCockpit;
+class MenuInfoBar;
+
 class Pane {
 	friend class HUD;
 	friend class HUD_Orbit;

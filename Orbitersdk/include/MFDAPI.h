@@ -36,6 +36,9 @@ class Instrument;
  */
 // ======================================================================
 
+class MFD2;
+class Instrument_User;
+
 class OAPIFUNC MFD {
 	friend class MFD2;
 

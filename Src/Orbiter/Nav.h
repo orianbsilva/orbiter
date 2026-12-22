@@ -23,6 +23,8 @@ class Base;
 // =======================================================================
 // class Nav
 
+class NavManager;
+
 class Nav {
 	friend class NavManager;
 public:

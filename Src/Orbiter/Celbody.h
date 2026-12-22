@@ -23,6 +23,9 @@ typedef void   (*OPLANET_AtmPrm)(double alt, ATMPARAM *prm);
 // Class CelestialBody
 // =======================================================================
 
+class CELBODY;
+class CELBODY2;
+
 class CelestialBody: public RigidBody {
 friend class CELBODY;
 friend class CELBODY2;

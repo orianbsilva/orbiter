@@ -30,6 +30,8 @@ struct TreeNode {
 // =======================================================================
 // File header for compressed tree files
 
+class ZTreeMgr;
+
 class TreeFileHeader {
 	friend class ZTreeMgr;
 

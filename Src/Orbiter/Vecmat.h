@@ -227,7 +227,7 @@ public:
 
 	void orthogonalise (int axis);
 
-	friend void qrdcmp (Matrix &a, Vector &c, Vector &d, int *sing = 0);
+	friend void qrdcmp (Matrix &a, Vector &c, Vector &d, int *sing);
 	friend void qrsolv (const Matrix &a, const Vector &c, const Vector &d, Vector &b);
 
 	union {
@@ -310,7 +310,7 @@ public:
 	inline double operator() (int i, int j) const
 	{ return data[i*4+j]; }
 
-	friend void qrdcmp (Matrix4 &a, Vector4 &c, Vector4 &d, int *sing = 0);
+	friend void qrdcmp (Matrix4 &a, Vector4 &c, Vector4 &d, int *sing);
 	friend void qrsolv (const Matrix4 &a, const Vector4 &c, const Vector4 &d, Vector4 &b);
 	friend void QRFactorize (Matrix4 &A, Vector4 &c, Vector4 &d);
 	friend void RSolve (const Matrix4 &A, const Vector4 &d, Vector4 &b);
@@ -468,5 +468,10 @@ void VectorBasisToMatrix(const Vector &X, const Vector &Y, const Vector &Z, Matr
 // This function is useful for rotations involving docking ports which are defined by an approach direction (Z)
 // and an up direction (Y) that defines the longitudinal rotation reference.
 void DirRotToMatrix(const Vector &Z, const Vector &Y, Matrix &R);
+
+// QR decomposition (declared here with their default arguments; the friend
+// declarations inside the classes cannot carry them in standard C++)
+void qrdcmp (Matrix &a, Vector &c, Vector &d, int *sing = 0);
+void qrdcmp (Matrix4 &a, Vector4 &c, Vector4 &d, int *sing = 0);
 
 #endif // !__VECMAT_H

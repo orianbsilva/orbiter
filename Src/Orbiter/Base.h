@@ -36,6 +36,8 @@ typedef struct {
 // =======================================================================
 // Class Base
 
+class VBase;
+
 class Base: public Body {
 	friend class VBase;
 

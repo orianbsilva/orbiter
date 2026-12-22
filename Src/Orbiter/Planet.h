@@ -73,6 +73,9 @@ typedef struct {
 // =======================================================================
 // Class Planet
 
+class VPlanet;
+template<class T> class TileManager2;
+
 class Planet: public CelestialBody {
 	friend class VPlanet;
 	friend class TileManager;

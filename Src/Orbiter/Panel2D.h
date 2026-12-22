@@ -19,6 +19,8 @@
 // =======================================================================
 // class Panel2D
 
+class Pane;
+
 /**
  * \brief Panel2D represents a vessel instrument panel in cockpit view.
  *

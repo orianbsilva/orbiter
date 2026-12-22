@@ -40,7 +40,7 @@ class Nav;
 class Nav_IDS;
 class Nav_XPDR;
 class ExhaustStream;
-class oapi::Sketchpad;
+namespace oapi { class Sketchpad; }
 class LightEmitter;
 class Select;
 class InputBox;
@@ -215,6 +215,21 @@ typedef void (*VESSEL_Exit)(VESSEL *vessel);
 
 // =======================================================================
 // Class Vessel
+
+class Orbiter;
+class VESSEL;
+class VESSEL2;
+class VESSEL3;
+class Pane;
+class DefaultPanel;
+class VVessel;
+class SuperVessel;
+class ReentryStream;
+class Instrument_Landing;
+class Instrument_HSI;
+class Instrument_Docking;
+class Instrument_Comms;
+class HUD_Docking;
 
 class Vessel: public VesselBase {
 	friend class Orbiter;

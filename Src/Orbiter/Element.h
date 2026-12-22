@@ -12,6 +12,8 @@
 // =======================================================================
 // class Elements
 
+class Vessel;
+
 class Elements {
 	friend class Vessel; // temporary!
 

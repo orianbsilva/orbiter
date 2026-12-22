@@ -12,6 +12,8 @@
 // =======================================================================
 // class VirtualCockpit
 
+class Pane;
+
 class VirtualCockpit {
 	friend class Pane;
 

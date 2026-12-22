@@ -39,6 +39,10 @@ namespace orbiter {
 //-----------------------------------------------------------------------------
 typedef void (*OPC_Proc)(void);
 
+class ScriptInterface;
+class DlgFunction;
+class DynamicMenuBar;
+
 //-----------------------------------------------------------------------------
 // Name: class Orbiter
 // Desc: Main application class

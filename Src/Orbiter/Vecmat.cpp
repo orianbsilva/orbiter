@@ -281,7 +281,7 @@ Matrix4::Matrix4 (const Matrix4 &A)
 }
 
 
-void qrdcmp (Matrix4 &a, Vector4 &c, Vector4 &d, int *sing)
+void qrdcmp (Matrix4 &a, Vector4 &c, Vector4 &d, int *sing /* = 0 */)
 {
 	int i, j, k;
 	double scale, sigma, sum, tau;

@@ -144,19 +144,26 @@ namespace ImGui
 // Orbiter specific :
 // The ImGuiContext is owned by the main exe, libraries are importing it.
 // The ImGui code is stored in the Orbiter SDK so that modules can use it.
+#if defined(_WIN32)
+#define ORBITER_IMGUI_EXPORT __declspec(dllexport)
+#define ORBITER_IMGUI_IMPORT __declspec(dllimport)
+#else
+#define ORBITER_IMGUI_EXPORT __attribute__((visibility("default")))
+#define ORBITER_IMGUI_IMPORT
+#endif
 struct ImGuiContext;
 
 #ifdef EXPORT_IMGUI_CONTEXT
-extern __declspec(dllexport) struct ImGuiContext* GImGui;  // Current implicit context pointer
+extern ORBITER_IMGUI_EXPORT struct ImGuiContext* GImGui;  // Current implicit context pointer
 #else
-extern __declspec(dllimport) struct ImGuiContext* GImGui;  // Current implicit context pointer
+extern ORBITER_IMGUI_IMPORT struct ImGuiContext* GImGui;  // Current implicit context pointer
 #endif
 
 struct ImPlotContext;
 #ifdef EXPORT_IMGUI_CONTEXT
-extern __declspec(dllexport) struct ImPlotContext* GImPlot;  // Current implicit context pointer
+extern ORBITER_IMGUI_EXPORT struct ImPlotContext* GImPlot;  // Current implicit context pointer
 #else
-extern __declspec(dllimport) struct ImPlotContext* GImPlot;  // Current implicit context pointer
+extern ORBITER_IMGUI_IMPORT struct ImPlotContext* GImPlot;  // Current implicit context pointer
 #endif
 #define GImGui GImGui
 #define GImPlot GImPlot

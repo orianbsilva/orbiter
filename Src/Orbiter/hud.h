@@ -13,6 +13,8 @@ class Pane;
 // =======================================================================
 // class HUD
 
+class HUD_Orbit;
+
 class HUD {
 	friend class HUD_Orbit; // temporary
 public:

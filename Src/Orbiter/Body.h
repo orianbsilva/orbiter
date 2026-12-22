@@ -17,6 +17,8 @@ class CelestialBody;
 class Body;
 class VObject;
 
+class PlanetarySystem;
+
 class Body {
 	friend class PlanetarySystem;
 
