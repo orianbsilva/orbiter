@@ -82,6 +82,9 @@ set(Orbiter_core_src
 	MfdOrbit.cpp MfdSurface.cpp MfdSync.cpp MfdTransfer.cpp MfdUser.cpp
 	CamAPI.cpp CelSphereAPI.cpp DrawAPI.cpp GraphicsAPI.cpp MFDAPI.cpp ModuleAPI.cpp OrbiterAPI.cpp
 	D3dmath.cpp Log.cpp Util.cpp ZTreeMgr.cpp
+	DialogWin.cpp
+	# native platform layer (replaces the Win32 Launchpad, DirectInput, console, ...)
+	Platform/Win32OnSDL.cpp Platform/Di7frameSDL.cpp Platform/NativeStubs.cpp
 )
 list(TRANSFORM Orbiter_core_src PREPEND ${ORB}/)
 

@@ -28,6 +28,7 @@ namespace fs = std::filesystem;
 using std::min;
 
 extern Orbiter *g_pOrbiter;
+extern const TCHAR *g_strAppTitle;
 extern PlanetarySystem *g_psys;
 extern Pane *g_pane;
 
@@ -727,7 +728,6 @@ HWND GraphicsClient::InitRenderWnd (HWND hWnd)
 	// store class instance with window for access in the message handler
 
 	char title[256], cbuf[128];
-	extern const TCHAR *g_strAppTitle;
 	strcpy (title, g_strAppTitle);
 	GetWindowText (hWnd, cbuf, 128);
 	if (cbuf[0]) {

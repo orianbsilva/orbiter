@@ -57,49 +57,28 @@ inline LONG InterlockedDecrement(LONG volatile *v) { return __sync_sub_and_fetch
 // --- inert window / GDI layer ------------------------------------------
 // Kept only so that legacy code paths compile; nothing here draws or
 // creates windows. Portable code must not rely on their results.
-inline BOOL    IsWindow(HWND h) { return h != nullptr; }
-inline BOOL    ShowWindow(HWND, int) { return FALSE; }
 inline BOOL    UpdateWindow(HWND) { return TRUE; }
-inline BOOL    DestroyWindow(HWND) { return TRUE; }
 inline BOOL    EnableWindow(HWND, BOOL) { return FALSE; }
 inline BOOL    IsWindowVisible(HWND) { return FALSE; }
 inline BOOL    IsIconic(HWND) { return FALSE; }
 inline HWND    GetParent(HWND) { return nullptr; }
-inline HWND    SetFocus(HWND) { return nullptr; }
-inline HWND    GetFocus() { return nullptr; }
-inline HWND    GetActiveWindow() { return nullptr; }
-inline HWND    GetForegroundWindow() { return nullptr; }
 inline BOOL    SetForegroundWindow(HWND) { return TRUE; }
 inline HWND    GetDesktopWindow() { return nullptr; }
 inline HWND    GetDlgItem(HWND, int) { return nullptr; }
-inline BOOL    SetWindowPos(HWND, HWND, int, int, int, int, UINT) { return TRUE; }
 inline BOOL    MoveWindow(HWND, int, int, int, int, BOOL) { return TRUE; }
 inline BOOL    InvalidateRect(HWND, const RECT *, BOOL) { return TRUE; }
-inline BOOL    SetWindowTextA(HWND, const char *) { return TRUE; }
-inline int     GetWindowTextA(HWND, char *buf, int n) { if (buf && n > 0) buf[0] = 0; return 0; }
 inline BOOL    SetDlgItemTextA(HWND, int, const char *) { return TRUE; }
 inline UINT    GetDlgItemTextA(HWND, int, char *buf, int n) { if (buf && n > 0) buf[0] = 0; return 0; }
-inline LRESULT SendMessageA(HWND, UINT, WPARAM, LPARAM) { return 0; }
-inline BOOL    PostMessageA(HWND, UINT, WPARAM, LPARAM) { return TRUE; }
 inline LRESULT SendDlgItemMessageA(HWND, int, UINT, WPARAM, LPARAM) { return 0; }
-inline LRESULT DefWindowProcA(HWND, UINT, WPARAM, LPARAM) { return 0; }
-inline void    PostQuitMessage(int) {}
 inline BOOL    EndDialog(HWND, INT_PTR) { return TRUE; }
-inline LONG_PTR GetWindowLongPtrA(HWND, int) { return 0; }
-inline LONG_PTR SetWindowLongPtrA(HWND, int, LONG_PTR) { return 0; }
 inline LONG    GetWindowLongA(HWND, int) { return 0; }
 inline LONG    SetWindowLongA(HWND, int, LONG) { return 0; }
-inline HWND    SetCapture(HWND) { return nullptr; }
-inline BOOL    ReleaseCapture() { return TRUE; }
-inline HWND    GetCapture() { return nullptr; }
 inline HCURSOR SetCursor(HCURSOR) { return nullptr; }
 inline HCURSOR LoadCursorA(HINSTANCE, LPCSTR) { return nullptr; }
 inline HICON   LoadIconA(HINSTANCE, LPCSTR) { return nullptr; }
-inline int     ShowCursor(BOOL) { return 0; }
 inline BOOL    ClipCursor(const RECT *) { return TRUE; }
 inline UINT_PTR SetTimer(HWND, UINT_PTR id, UINT, TIMERPROC) { return id; }
 inline BOOL    KillTimer(HWND, UINT_PTR) { return TRUE; }
-inline int     GetSystemMetrics(int) { return 0; }
 inline HDC     GetDC(HWND) { return nullptr; }
 inline int     ReleaseDC(HWND, HDC) { return 1; }
 inline BOOL    DeleteObject(HGDIOBJ) { return TRUE; }
@@ -123,14 +102,47 @@ inline HINSTANCE GetModuleInstanceStub() { return nullptr; }
 #define LoadCursor          LoadCursorA
 #define LoadIcon            LoadIconA
 
-// --- window geometry and pointer: implemented by the host application ----
-// (Src/Orbiter/Platform, on top of SDL). HWND is the SDL window there.
-BOOL GetCursorPos(POINT *pt);
-BOOL SetCursorPos(int x, int y);
-BOOL ScreenToClient(HWND hWnd, POINT *pt);
-BOOL ClientToScreen(HWND hWnd, POINT *pt);
-BOOL GetWindowRect(HWND hWnd, RECT *r);
-BOOL GetClientRect(HWND hWnd, RECT *r);
+// --- window, message queue and pointer: implemented by the host application ---
+// (Src/Orbiter/Platform/Win32OnSDL.cpp). A HWND is an SDL_Window there, and
+// the message functions drive a small queue fed from SDL events, so that the
+// existing message loop and window procedures run unchanged. Screen and client
+// coordinates coincide (the window origin is the screen origin).
+BOOL     IsWindow(HWND hWnd);
+BOOL     ShowWindow(HWND hWnd, int cmd);
+BOOL     DestroyWindow(HWND hWnd);
+HWND     SetFocus(HWND hWnd);
+HWND     GetFocus();
+HWND     GetActiveWindow();
+HWND     GetForegroundWindow();
+BOOL     SetWindowPos(HWND hWnd, HWND after, int x, int y, int cx, int cy, UINT flags);
+BOOL     SetWindowTextA(HWND hWnd, const char *text);
+int      GetWindowTextA(HWND hWnd, char *buf, int n);
+LRESULT  SendMessageA(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam);
+BOOL     PostMessageA(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam);
+LRESULT  DefWindowProcA(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam);
+void     PostQuitMessage(int code);
+LONG_PTR GetWindowLongPtrA(HWND hWnd, int index);
+LONG_PTR SetWindowLongPtrA(HWND hWnd, int index, LONG_PTR value);
+BOOL     PeekMessageA(MSG *msg, HWND hWnd, UINT first, UINT last, UINT remove);
+BOOL     GetMessageA(MSG *msg, HWND hWnd, UINT first, UINT last);
+BOOL     TranslateMessage(const MSG *msg);
+LRESULT  DispatchMessageA(const MSG *msg);
+ATOM     RegisterClassA(const WNDCLASS *wc);
+HWND     CreateWindowExA(DWORD exStyle, LPCSTR cls, LPCSTR title, DWORD style, int x, int y, int w, int h,
+                         HWND parent, HMENU menu, HINSTANCE inst, LPVOID param);
+int      ShowCursor(BOOL show);
+HWND     SetCapture(HWND hWnd);
+BOOL     ReleaseCapture();
+HWND     GetCapture();
+int      GetSystemMetrics(int index);
+SHORT    GetKeyState(int vk);
+SHORT    GetAsyncKeyState(int vk);
+BOOL     GetCursorPos(POINT *pt);
+BOOL     SetCursorPos(int x, int y);
+BOOL     ScreenToClient(HWND hWnd, POINT *pt);
+BOOL     ClientToScreen(HWND hWnd, POINT *pt);
+BOOL     GetWindowRect(HWND hWnd, RECT *r);
+BOOL     GetClientRect(HWND hWnd, RECT *r);
 
 // --- more inert stubs ---------------------------------------------------
 inline BOOL    CloseHandle(HANDLE) { return TRUE; }
@@ -151,16 +163,10 @@ inline int     lstrlenA(const char *s) { return s ? (int)strlen(s) : 0; }
 #define lstrcat strcat
 #define lstrcmp strcmp
 #define lstrcmpi strcasecmp
-inline BOOL    PeekMessageA(MSG *, HWND, UINT, UINT, UINT) { return FALSE; }
-inline BOOL    GetMessageA(MSG *, HWND, UINT, UINT) { return FALSE; }
-inline BOOL    TranslateMessage(const MSG *) { return FALSE; }
-inline LRESULT DispatchMessageA(const MSG *) { return 0; }
 inline BOOL    PostThreadMessageA(DWORD, UINT, WPARAM, LPARAM) { return FALSE; }
 inline DWORD   GetWindowThreadProcessId(HWND, DWORD *pid) { if (pid) *pid = 0; return 0; }
-inline ATOM    RegisterClassA(const WNDCLASS *) { return 1; }
 inline BOOL    GetClassInfoA(HINSTANCE, LPCSTR, WNDCLASS *) { return FALSE; }
 inline BOOL    UnregisterClassA(LPCSTR, HINSTANCE) { return TRUE; }
-inline HWND    CreateWindowExA(DWORD, LPCSTR, LPCSTR, DWORD, int, int, int, int, HWND, HMENU, HINSTANCE, LPVOID) { return nullptr; }
 #define CreateWindowA(cls, name, style, x, y, w, h, parent, menu, inst, param) CreateWindowExA(0, cls, name, style, x, y, w, h, parent, menu, inst, param)
 #define CreateWindow CreateWindowA
 #define CreateWindowEx CreateWindowExA
@@ -184,6 +190,8 @@ inline BOOL    SystemParametersInfoA(UINT, UINT, PVOID, UINT) { return FALSE; }
 #define SPI_GETFONTSMOOTHING 0x004A
 #define SPI_SETFONTSMOOTHING 0x004B
 #define SPIF_SENDCHANGE      0x0002
+#define SM_CYMIN 29
+#define WS_SIZEBOX WS_THICKFRAME
 #define SM_CXSIZEFRAME SM_CXFRAME
 #define SM_CYSIZEFRAME SM_CYFRAME
 #define WM_POWERBROADCAST    0x0218
@@ -238,6 +246,7 @@ int WideCharToMultiByte(UINT cp, DWORD flags, const wchar_t *src, int nsrc, char
 #define FF_DONTCARE 0
 #define FF_MODERN (3 << 4)
 #define FF_SWISS  (2 << 4)
+inline HDC      GetWindowDC(HWND) { return nullptr; }
 inline BOOL     MoveToEx(HDC, int, int, POINT *) { return TRUE; }
 inline BOOL     LineTo(HDC, int, int) { return TRUE; }
 inline BOOL     TextOutA(HDC, int, int, const char *, int) { return TRUE; }
