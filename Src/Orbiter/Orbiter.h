@@ -14,6 +14,15 @@
 #include "TimeData.h"
 #include <chrono>
 
+// Platform conventions for module files
+#ifdef _WIN32
+#define ORBITER_PATHSEP "\\"
+#define ORBITER_MODULE_EXT ".dll"
+#else
+#define ORBITER_PATHSEP "/"
+#define ORBITER_MODULE_EXT ".so"
+#endif
+
 class DInput;
 class Config;
 class State;

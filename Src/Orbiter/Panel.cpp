@@ -369,8 +369,10 @@ void Panel::Point2Screen (long srcX, long srcY, long &tgtX, long &tgtY) const
 
 void Panel::Area2Screen (const RECT &srcR, RECT &tgtR) const
 {
-	Point2Screen (srcR.left, srcR.top, tgtR.left, tgtR.top);
-	Point2Screen (srcR.right, srcR.bottom, tgtR.right, tgtR.bottom);
+	long l, t, r, b; // RECT members are LONG (32 bit), not necessarily 'long'
+	Point2Screen (srcR.left, srcR.top, l, t);
+	Point2Screen (srcR.right, srcR.bottom, r, b);
+	tgtR.left = l; tgtR.top = t; tgtR.right = r; tgtR.bottom = b;
 }
 
 bool Panel::ProcessMouse (UINT event, DWORD state, int x, int y)

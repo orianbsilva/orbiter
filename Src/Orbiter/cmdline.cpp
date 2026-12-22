@@ -272,10 +272,12 @@ void orbiter::CommandLine::ApplyOption(const Key* key, const std::string& value)
 
 void orbiter::CommandLine::PrintHelpAndExit() const
 {
+#ifdef _WIN32
 	// Get console output
 	if (AttachConsole(ATTACH_PARENT_PROCESS) || AllocConsole()) {
 		freopen("CONOUT$", "w", stdout);
 	}
+#endif
 
 	std::cout << "\nOrbiter Space Flight Simulator" << std::endl;
 	std::cout << "orbiter.exe [options]\n\n";

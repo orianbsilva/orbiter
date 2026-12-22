@@ -168,13 +168,88 @@ typedef struct _D3DVIEWPORT7 {
 #define DD_OK     S_OK
 #define D3DMAXNUMVERTICES ((1 << 16) - 1)
 
-// Interfaces: opaque. The core is built with NOGRAPHICS and never calls them.
-struct IDirect3D7;            typedef IDirect3D7            *LPDIRECT3D7;
-struct IDirect3DDevice7;      typedef IDirect3DDevice7      *LPDIRECT3DDEVICE7;
-struct IDirect3DVertexBuffer7; typedef IDirect3DVertexBuffer7 *LPDIRECT3DVERTEXBUFFER7;
-struct IDirectDraw7;          typedef IDirectDraw7          *LPDIRECTDRAW7;
-struct IDirectDrawSurface7;   typedef IDirectDrawSurface7   *LPDIRECTDRAWSURFACE7;
-struct IDirectDrawClipper;    typedef IDirectDrawClipper    *LPDIRECTDRAWCLIPPER;
-struct IDirectDrawGammaControl; typedef IDirectDrawGammaControl *LPDIRECTDRAWGAMMACONTROL;
+// --- DirectDraw plain data ---------------------------------------------
+typedef struct _DDCOLORKEY { DWORD dwColorSpaceLowValue, dwColorSpaceHighValue; } DDCOLORKEY, *LPDDCOLORKEY;
+typedef struct _DDSCAPS2 { DWORD dwCaps, dwCaps2, dwCaps3, dwCaps4; } DDSCAPS2, *LPDDSCAPS2;
+typedef struct _DDPIXELFORMAT {
+	DWORD dwSize, dwFlags, dwFourCC;
+	union { DWORD dwRGBBitCount, dwYUVBitCount, dwZBufferBitDepth, dwAlphaBitDepth, dwLuminanceBitCount, dwBumpBitCount; };
+	union { DWORD dwRBitMask, dwYBitMask, dwStencilBitDepth, dwLuminanceBitMask, dwBumpDuBitMask; };
+	union { DWORD dwGBitMask, dwUBitMask, dwZBitMask, dwBumpDvBitMask; };
+	union { DWORD dwBBitMask, dwVBitMask, dwStencilBitMask, dwBumpLuminanceBitMask; };
+	union { DWORD dwRGBAlphaBitMask, dwYUVAlphaBitMask, dwLuminanceAlphaBitMask, dwRGBZBitMask, dwYUVZBitMask; };
+} DDPIXELFORMAT, *LPDDPIXELFORMAT;
+// Layout as stored in .dds files (124 bytes): pointers are 32 bit there.
+typedef struct _DDSURFACEDESC2 {
+	DWORD dwSize, dwFlags, dwHeight, dwWidth;
+	union { LONG lPitch; DWORD dwLinearSize; };
+	DWORD dwBackBufferCount;
+	union { DWORD dwMipMapCount, dwRefreshRate; };
+	DWORD dwAlphaBitDepth, dwReserved;
+	DWORD lpSurface32;
+	DDCOLORKEY ddckCKDestOverlay, ddckCKDestBlt, ddckCKSrcOverlay, ddckCKSrcBlt;
+	DDPIXELFORMAT ddpfPixelFormat;
+	DDSCAPS2 ddsCaps;
+	DWORD dwTextureStage;
+} DDSURFACEDESC2, *LPDDSURFACEDESC2;
+typedef struct _DDBLTFX { DWORD dwSize, dwDDFX, dwROP, dwDDROP, dwRotationAngle; union { DWORD dwFillColor, dwFillDepth; }; DDCOLORKEY ddckDestColorkey, ddckSrcColorkey; } DDBLTFX, *LPDDBLTFX;
+typedef struct _DDCAPS { DWORD dwSize, dwCaps, dwCaps2; } DDCAPS, *LPDDCAPS;
+typedef struct _D3DDEVICEDESC7 { DWORD dwDevCaps; DWORD dwMaxTextureWidth, dwMaxTextureHeight; } D3DDEVICEDESC7, *LPD3DDEVICEDESC7;
+#define DDCKEY_SRCBLT   0x00000008
+#define DDBLT_COLORFILL 0x00000400
+#define DDBLT_WAIT      0x01000000
+#define DDSD_CAPS        0x00000001
+#define DDSD_HEIGHT      0x00000002
+#define DDSD_WIDTH       0x00000004
+#define DDSD_PIXELFORMAT 0x00001000
+#define DDSD_MIPMAPCOUNT 0x00020000
+#define DDPF_ALPHAPIXELS 0x00000001
+#define DDPF_FOURCC      0x00000004
+#define DDPF_RGB         0x00000040
+
+typedef enum _D3DPRIMITIVETYPE {
+	D3DPT_POINTLIST = 1, D3DPT_LINELIST = 2, D3DPT_LINESTRIP = 3,
+	D3DPT_TRIANGLELIST = 4, D3DPT_TRIANGLESTRIP = 5, D3DPT_TRIANGLEFAN = 6
+} D3DPRIMITIVETYPE;
+typedef enum _D3DRENDERSTATETYPE {
+	D3DRENDERSTATE_ZENABLE = 7, D3DRENDERSTATE_ZWRITEENABLE = 14, D3DRENDERSTATE_ALPHATESTENABLE = 15,
+	D3DRENDERSTATE_SRCBLEND = 19, D3DRENDERSTATE_DESTBLEND = 20, D3DRENDERSTATE_CULLMODE = 22,
+	D3DRENDERSTATE_ZFUNC = 23, D3DRENDERSTATE_ALPHAREF = 24, D3DRENDERSTATE_ALPHAFUNC = 25,
+	D3DRENDERSTATE_DITHERENABLE = 26, D3DRENDERSTATE_ALPHABLENDENABLE = 27, D3DRENDERSTATE_FOGENABLE = 28,
+	D3DRENDERSTATE_SPECULARENABLE = 29, D3DRENDERSTATE_FOGCOLOR = 34, D3DRENDERSTATE_ZBIAS = 47,
+	D3DRENDERSTATE_TEXTUREFACTOR = 60, D3DRENDERSTATE_LIGHTING = 137, D3DRENDERSTATE_AMBIENT = 139,
+	D3DRENDERSTATE_COLORVERTEX = 141, D3DRENDERSTATE_NORMALIZENORMALS = 143
+} D3DRENDERSTATETYPE;
+
+// Interfaces. The core is built with NOGRAPHICS and holds null pointers of these
+// types; a few legacy render paths still reference their methods, so the methods
+// exist but do nothing.
+#define ORBITER_D3D7_INERT(name) template <typename... A> HRESULT name(A &&...) { return E_NOTIMPL; }
+struct IDirect3D7 { ORBITER_D3D7_INERT(Release) };
+struct IDirect3DVertexBuffer7 { ORBITER_D3D7_INERT(Release) ORBITER_D3D7_INERT(Lock) ORBITER_D3D7_INERT(Unlock) ORBITER_D3D7_INERT(Optimize) };
+struct IDirectDraw7 { ORBITER_D3D7_INERT(Release) ORBITER_D3D7_INERT(CreateSurface) ORBITER_D3D7_INERT(GetCaps) };
+struct IDirectDrawSurface7 {
+	ORBITER_D3D7_INERT(Release) ORBITER_D3D7_INERT(AddRef) ORBITER_D3D7_INERT(SetColorKey) ORBITER_D3D7_INERT(Blt)
+	ORBITER_D3D7_INERT(BltFast) ORBITER_D3D7_INERT(GetSurfaceDesc) ORBITER_D3D7_INERT(Lock) ORBITER_D3D7_INERT(Unlock)
+	ORBITER_D3D7_INERT(GetDC) ORBITER_D3D7_INERT(ReleaseDC) ORBITER_D3D7_INERT(GetPixelFormat)
+};
+struct IDirect3DDevice7 {
+	ORBITER_D3D7_INERT(Release) ORBITER_D3D7_INERT(SetRenderState) ORBITER_D3D7_INERT(GetRenderState)
+	ORBITER_D3D7_INERT(DrawPrimitive) ORBITER_D3D7_INERT(DrawIndexedPrimitive) ORBITER_D3D7_INERT(DrawPrimitiveVB)
+	ORBITER_D3D7_INERT(DrawIndexedPrimitiveVB) ORBITER_D3D7_INERT(SetTexture) ORBITER_D3D7_INERT(SetMaterial)
+	ORBITER_D3D7_INERT(GetMaterial) ORBITER_D3D7_INERT(SetTransform) ORBITER_D3D7_INERT(GetTransform)
+	ORBITER_D3D7_INERT(SetTextureStageState) ORBITER_D3D7_INERT(GetTextureStageState) ORBITER_D3D7_INERT(SetLight)
+	ORBITER_D3D7_INERT(LightEnable) ORBITER_D3D7_INERT(GetCaps) ORBITER_D3D7_INERT(SetViewport) ORBITER_D3D7_INERT(GetViewport)
+	ORBITER_D3D7_INERT(Clear) ORBITER_D3D7_INERT(BeginScene) ORBITER_D3D7_INERT(EndScene)
+};
+struct IDirectDrawClipper { ORBITER_D3D7_INERT(Release) };
+struct IDirectDrawGammaControl { ORBITER_D3D7_INERT(Release) };
+typedef IDirect3D7 *LPDIRECT3D7;
+typedef IDirect3DDevice7 *LPDIRECT3DDEVICE7;
+typedef IDirect3DVertexBuffer7 *LPDIRECT3DVERTEXBUFFER7;
+typedef IDirectDraw7 *LPDIRECTDRAW7;
+typedef IDirectDrawSurface7 *LPDIRECTDRAWSURFACE7;
+typedef IDirectDrawClipper *LPDIRECTDRAWCLIPPER;
+typedef IDirectDrawGammaControl *LPDIRECTDRAWGAMMACONTROL;
 
 #endif // ORBITER_COMPAT_D3D_H

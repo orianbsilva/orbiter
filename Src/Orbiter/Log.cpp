@@ -145,11 +145,15 @@ void LogOut_WarningVA(const char* func, const char* file, int line, const char* 
 
 void LogOut_LastError (const char *func, const char *file, int line)
 {
+#ifdef _WIN32
 	DWORD err = GetLastError();
 	LPTSTR errString = NULL;
 	FormatMessage (FORMAT_MESSAGE_FROM_SYSTEM|FORMAT_MESSAGE_ALLOCATE_BUFFER|FORMAT_MESSAGE_IGNORE_INSERTS,NULL,err,MAKELANGID(LANG_NEUTRAL,SUBLANG_DEFAULT),(LPTSTR)&errString,0,NULL);
 	LogOut_Error (func, file, line, errString ? errString : "Unknown error");
 	if (errString) LocalFree(errString);
+#else
+	LogOut_Error (func, file, line, strerror (errno));
+#endif
 }
 
 void LogOut_DDErr (HRESULT hr, const char *func, const char *file, int line) {
@@ -157,6 +161,7 @@ void LogOut_DDErr (HRESULT hr, const char *func, const char *file, int line) {
 	static char errmsg[256] = ">>> ERROR: DDraw error ";
 	static char *err = errmsg+23;
 	switch (hr) {
+#ifdef _WIN32
 	case DDERR_ALREADYINITIALIZED:			strcpy (err, "DDERR_ALREADYINITIALIZED"); break;
 	case DDERR_CANNOTATTACHSURFACE:			strcpy (err, "DDERR_CANNOTATTACHSURFACE"); break;
 	case DDERR_CANNOTDETACHSURFACE:			strcpy (err, "DDERR_CANNOTDETACHSURFACE"); break;
@@ -276,6 +281,7 @@ void LogOut_DDErr (HRESULT hr, const char *func, const char *file, int line) {
 	case DDERR_NODRIVERSUPPORT:				strcpy (err, "DDERR_NODRIVERSUPPORT"); break;
 	case DDERR_DEVICEDOESNTOWNSURFACE:		strcpy (err, "DDERR_DEVICEDOESNTOWNSURFACE"); break;
 	case DDERR_NOTINITIALIZED:				strcpy (err, "DDERR_NOTINITIALIZED"); break;
+#endif // _WIN32
 	default:								sprintf (err, "DDERR CODE %ld", hr); break;
 	}
 	LogOut ("---------------------------------------------------------------");
@@ -333,6 +339,7 @@ void LogOut_Obsolete(const char* func, const char* msg)
 
 void PrintModules()
 {
+#ifdef _WIN32
 	HMODULE hMods[4096];
 	HANDLE hProcess;
 	DWORD cbNeeded;
@@ -394,6 +401,7 @@ void PrintModules()
 	}
 	CloseHandle(hProcess);
 	return;
+#endif // _WIN32
 }
 
 

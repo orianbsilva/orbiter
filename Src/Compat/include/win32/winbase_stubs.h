@@ -123,6 +123,156 @@ inline HINSTANCE GetModuleInstanceStub() { return nullptr; }
 #define LoadCursor          LoadCursorA
 #define LoadIcon            LoadIconA
 
+// --- window geometry and pointer: implemented by the host application ----
+// (Src/Orbiter/Platform, on top of SDL). HWND is the SDL window there.
+BOOL GetCursorPos(POINT *pt);
+BOOL SetCursorPos(int x, int y);
+BOOL ScreenToClient(HWND hWnd, POINT *pt);
+BOOL ClientToScreen(HWND hWnd, POINT *pt);
+BOOL GetWindowRect(HWND hWnd, RECT *r);
+BOOL GetClientRect(HWND hWnd, RECT *r);
+
+// --- more inert stubs ---------------------------------------------------
+inline BOOL    CloseHandle(HANDLE) { return TRUE; }
+inline HANDLE  CreateThread(void *, SIZE_T, LPTHREAD_START_ROUTINE, LPVOID, DWORD, DWORD *) { return nullptr; }
+inline HANDLE  CreateEventA(void *, BOOL, BOOL, LPCSTR) { return nullptr; }
+#define CreateEvent CreateEventA
+inline BOOL    SetEvent(HANDLE) { return FALSE; }
+inline DWORD   WaitForSingleObject(HANDLE, DWORD) { return 0; }
+inline HANDLE  GetCurrentProcess() { return nullptr; }
+inline DWORD   GetVersion() { return 0; }
+inline BOOL    IsChild(HWND, HWND) { return FALSE; }
+inline void    InitCommonControls() {}
+inline UINT    timeBeginPeriod(UINT) { return 0; }
+inline UINT    timeEndPeriod(UINT) { return 0; }
+inline int     lstrlenA(const char *s) { return s ? (int)strlen(s) : 0; }
+#define lstrlen lstrlenA
+#define lstrcpy strcpy
+#define lstrcat strcat
+#define lstrcmp strcmp
+#define lstrcmpi strcasecmp
+inline BOOL    PeekMessageA(MSG *, HWND, UINT, UINT, UINT) { return FALSE; }
+inline BOOL    GetMessageA(MSG *, HWND, UINT, UINT) { return FALSE; }
+inline BOOL    TranslateMessage(const MSG *) { return FALSE; }
+inline LRESULT DispatchMessageA(const MSG *) { return 0; }
+inline BOOL    PostThreadMessageA(DWORD, UINT, WPARAM, LPARAM) { return FALSE; }
+inline DWORD   GetWindowThreadProcessId(HWND, DWORD *pid) { if (pid) *pid = 0; return 0; }
+inline ATOM    RegisterClassA(const WNDCLASS *) { return 1; }
+inline BOOL    GetClassInfoA(HINSTANCE, LPCSTR, WNDCLASS *) { return FALSE; }
+inline BOOL    UnregisterClassA(LPCSTR, HINSTANCE) { return TRUE; }
+inline HWND    CreateWindowExA(DWORD, LPCSTR, LPCSTR, DWORD, int, int, int, int, HWND, HMENU, HINSTANCE, LPVOID) { return nullptr; }
+#define CreateWindowA(cls, name, style, x, y, w, h, parent, menu, inst, param) CreateWindowExA(0, cls, name, style, x, y, w, h, parent, menu, inst, param)
+#define CreateWindow CreateWindowA
+#define CreateWindowEx CreateWindowExA
+inline HWND    CreateDialogParamA(HINSTANCE, LPCSTR, HWND, DLGPROC, LPARAM) { return nullptr; }
+#define CreateDialogParam CreateDialogParamA
+#define CreateDialogA(inst, tmpl, parent, proc) CreateDialogParamA(inst, tmpl, parent, proc, 0)
+#define CreateDialog CreateDialogA
+inline INT_PTR DialogBoxParamA(HINSTANCE, LPCSTR, HWND, DLGPROC, LPARAM) { return -1; }
+#define DialogBoxParam DialogBoxParamA
+#define DialogBoxA(inst, tmpl, parent, proc) DialogBoxParamA(inst, tmpl, parent, proc, 0)
+#define DialogBox DialogBoxA
+inline BOOL    SystemParametersInfoA(UINT, UINT, PVOID, UINT) { return FALSE; }
+#define SystemParametersInfo SystemParametersInfoA
+#define PeekMessage       PeekMessageA
+#define GetMessage        GetMessageA
+#define DispatchMessage   DispatchMessageA
+#define PostThreadMessage PostThreadMessageA
+#define RegisterClass     RegisterClassA
+#define GetClassInfo      GetClassInfoA
+#define UnregisterClass   UnregisterClassA
+#define SPI_GETFONTSMOOTHING 0x004A
+#define SPI_SETFONTSMOOTHING 0x004B
+#define SPIF_SENDCHANGE      0x0002
+#define SM_CXSIZEFRAME SM_CXFRAME
+#define SM_CYSIZEFRAME SM_CYFRAME
+#define WM_POWERBROADCAST    0x0218
+#define PBT_APMQUERYSUSPEND  0x0000
+#define PBT_APMRESUMESUSPEND 0x0007
+#define E_PENDING ((HRESULT)0x8000000A)
+#define E_HANDLE  ((HRESULT)0x80070006)
+#define ERROR_BAD_EXE_FORMAT 193
+#define ERROR_MOD_NOT_FOUND  126
+#define CP_ACP  0
+#define CP_UTF8 65001
+int MultiByteToWideChar(UINT cp, DWORD flags, const char *src, int nsrc, wchar_t *dst, int ndst);
+int WideCharToMultiByte(UINT cp, DWORD flags, const wchar_t *src, int nsrc, char *dst, int ndst, const char *def, BOOL *usedDef);
+
+// --- GDI: inert -----------------------------------------------------------
+#define TRANSPARENT 1
+#define OPAQUE      2
+#define TA_LEFT     0
+#define TA_RIGHT    2
+#define TA_CENTER   6
+#define TA_TOP      0
+#define TA_BOTTOM   8
+#define TA_BASELINE 24
+#define PS_SOLID    0
+#define PS_DASH     1
+#define PS_DOT      2
+#define PS_NULL     5
+#define WHITE_BRUSH 0
+#define BLACK_BRUSH 4
+#define NULL_BRUSH  5
+#define HOLLOW_BRUSH NULL_BRUSH
+#define WHITE_PEN   6
+#define BLACK_PEN   7
+#define NULL_PEN    8
+#define ANSI_FIXED_FONT 11
+#define DEFAULT_GUI_FONT 17
+#define SRCCOPY     0x00CC0020
+#define FW_NORMAL   400
+#define FW_BOLD     700
+#define DEFAULT_CHARSET 1
+#define ANSI_CHARSET 0
+#define OUT_DEFAULT_PRECIS 0
+#define CLIP_DEFAULT_PRECIS 0
+#define DEFAULT_QUALITY 0
+#define PROOF_QUALITY 2
+#define NONANTIALIASED_QUALITY 3
+#define ANTIALIASED_QUALITY 4
+#define CLEARTYPE_QUALITY 5
+#define DEFAULT_PITCH 0
+#define FIXED_PITCH 1
+#define VARIABLE_PITCH 2
+#define FF_DONTCARE 0
+#define FF_MODERN (3 << 4)
+#define FF_SWISS  (2 << 4)
+inline BOOL     MoveToEx(HDC, int, int, POINT *) { return TRUE; }
+inline BOOL     LineTo(HDC, int, int) { return TRUE; }
+inline BOOL     TextOutA(HDC, int, int, const char *, int) { return TRUE; }
+inline COLORREF SetTextColor(HDC, COLORREF) { return 0; }
+inline COLORREF SetBkColor(HDC, COLORREF) { return 0; }
+inline int      SetBkMode(HDC, int) { return 0; }
+inline UINT     SetTextAlign(HDC, UINT) { return 0; }
+inline BOOL     Rectangle(HDC, int, int, int, int) { return TRUE; }
+inline BOOL     Ellipse(HDC, int, int, int, int) { return TRUE; }
+inline BOOL     Polygon(HDC, const POINT *, int) { return TRUE; }
+inline BOOL     Polyline(HDC, const POINT *, int) { return TRUE; }
+inline COLORREF SetPixel(HDC, int, int, COLORREF) { return 0; }
+inline int      FillRect(HDC, const RECT *, HBRUSH) { return 1; }
+inline BOOL     BitBlt(HDC, int, int, int, int, HDC, int, int, DWORD) { return TRUE; }
+inline BOOL     StretchBlt(HDC, int, int, int, int, HDC, int, int, int, int, DWORD) { return TRUE; }
+inline HDC      CreateCompatibleDC(HDC) { return nullptr; }
+inline HBITMAP  CreateCompatibleBitmap(HDC, int, int) { return nullptr; }
+inline HPEN     CreatePen(int, int, COLORREF) { return nullptr; }
+inline HBRUSH   CreateSolidBrush(COLORREF) { return nullptr; }
+inline HFONT    CreateFontA(int, int, int, int, int, DWORD, DWORD, DWORD, DWORD, DWORD, DWORD, DWORD, DWORD, LPCSTR) { return nullptr; }
+inline HFONT    CreateFontIndirectA(const LOGFONT *) { return nullptr; }
+inline int      GetObjectA(HANDLE, int, LPVOID) { return 0; }
+inline HANDLE   LoadImageA(HINSTANCE, LPCSTR, UINT, int, int, UINT) { return nullptr; }
+inline HBITMAP  LoadBitmapA(HINSTANCE, LPCSTR) { return nullptr; }
+inline BOOL     GetTextMetricsA(HDC, TEXTMETRIC *tm) { if (tm) memset(tm, 0, sizeof(*tm)); return FALSE; }
+inline BOOL     GetTextExtentPoint32A(HDC, const char *, int, SIZE *sz) { if (sz) sz->cx = sz->cy = 0; return FALSE; }
+#define TextOut              TextOutA
+#define CreateFont           CreateFontA
+#define CreateFontIndirect   CreateFontIndirectA
+#define GetObject            GetObjectA
+#define LoadImage            LoadImageA
+#define LoadBitmap           LoadBitmapA
+#define GetTextMetrics       GetTextMetricsA
+#define GetTextExtentPoint32 GetTextExtentPoint32A
+
 // Geometry helpers (real implementations; these are pure arithmetic)
 inline BOOL SetRect(RECT *r, int l, int t, int rr, int b) { r->left = l; r->top = t; r->right = rr; r->bottom = b; return TRUE; }
 inline BOOL SetRectEmpty(RECT *r) { r->left = r->top = r->right = r->bottom = 0; return TRUE; }

@@ -397,7 +397,7 @@ void GraphMFD::Plot (HDC hDC, int g, int h0, int h1, const char *title)
 		}
 	}
 	if (gf.absc_title[0]) {
-		ostringstream oss(cbuf, 64);
+		ostringstream oss;
 		oss << gf.absc_title;
 		if (gf.absc_tickscale != 1.0f) oss << " x " << 1.0/gf.absc_tickscale;
 		oss << '\0';
@@ -430,7 +430,7 @@ void GraphMFD::Plot (HDC hDC, int g, int h0, int h1, const char *title)
 	SetTextAlign (hDC, TA_CENTER);
 	if (gf.data_title[0]) {
 		SelectDefaultFont (hDC, 2);
-		ostringstream oss(cbuf, 64);
+		ostringstream oss;
 		oss << gf.data_title;
 		if (gf.data_tickscale != 1.0f) oss << " x " << 1.0/gf.data_tickscale;
 		oss << '\0';

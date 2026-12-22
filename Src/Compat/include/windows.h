@@ -34,7 +34,8 @@
 // ---------------------------------------------------------------------
 // Calling conventions and storage attributes
 // ---------------------------------------------------------------------
-#define CALLBACK
+// Non-empty so that "friend INT_PTR CALLBACK ::Proc(...)" still parses.
+#define CALLBACK __attribute__(())
 #define WINAPI
 #define APIENTRY
 #define WINAPIV

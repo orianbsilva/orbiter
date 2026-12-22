@@ -237,6 +237,29 @@ INT WINAPI WinMain (HINSTANCE hInstance, HINSTANCE, LPSTR strCmdLine, INT nCmdSh
 	return 0;
 }
 
+#ifndef _WIN32
+// Native entry point: forwards to the shared WinMain() above with the command
+// line reassembled into the single string that the option parser expects.
+int main (int argc, char *argv[])
+{
+	std::string cmdline;
+	for (int i = 1; i < argc; i++) {
+		if (i > 1) cmdline += ' ';
+		std::string arg (argv[i]);
+		if (arg.find_first_of (" \t") != std::string::npos) cmdline += '"' + arg + '"';
+		else cmdline += arg;
+	}
+	// Orbiter resolves all data paths relative to its root directory. If the
+	// current directory is not one, use the directory of the executable.
+	if (!fs::exists ("Config") || !fs::exists ("Modules")) {
+		std::error_code ec;
+		fs::path exe = fs::read_symlink ("/proc/self/exe", ec);
+		if (!ec) fs::current_path (exe.parent_path(), ec);
+	}
+	return WinMain (NULL, NULL, cmdline.data(), 0);
+}
+#endif
+
 void SetEnvironmentVars ()
 {
 	// Set search path to "Modules" subdirectory so that DLLs are found
@@ -426,10 +449,14 @@ HRESULT Orbiter::Create (HINSTANCE hInstance)
 	RegisterClass (&wndClass);
 
 	// Find out if we are running under Linux/WINE
+#ifdef _WIN32
 	HKEY key;
 	long ret = RegOpenKeyEx (HKEY_CURRENT_USER, TEXT("Software\\Wine"), 0, KEY_QUERY_VALUE, &key);
 	RegCloseKey (key);
 	bWINEenv = (ret == ERROR_SUCCESS);
+#else
+	bWINEenv = false; // native build
+#endif
 
 	// Register HTML viewer class
 	RegisterHtmlCtrl (hInstance, UseHtmlInline());
@@ -454,10 +481,10 @@ HRESULT Orbiter::Create (HINSTANCE hInstance)
 	script = new ScriptInterface(this); TRACENEW
 
 	// preload modules from command line requests
-	LoadModules("Modules\\Plugin", pConfig->CfgCmdlinePrm.LoadPlugins);
+	LoadModules("Modules" ORBITER_PATHSEP "Plugin", pConfig->CfgCmdlinePrm.LoadPlugins);
 
 	// preload active plugin modules
-	LoadModules("Modules\\Plugin", pConfig->GetActiveModules());
+	LoadModules("Modules" ORBITER_PATHSEP "Plugin", pConfig->GetActiveModules());
 
 	// preload startup plugin modules
 	LoadStartupModules();
@@ -555,7 +582,7 @@ int Orbiter::GetVersion () const
 //! @param cbufOut returns path to the plugin DLL
 static bool FindStandaloneDll(const char *path, const char *name, char* cbufOut)
 {
-	sprintf (cbufOut, "%s\\%s.dll", path, name);
+	sprintf (cbufOut, "%s" ORBITER_PATHSEP "%s" ORBITER_MODULE_EXT, path, name);
 	return fs::exists(cbufOut);
 }
 
@@ -564,7 +591,7 @@ static bool FindStandaloneDll(const char *path, const char *name, char* cbufOut)
 //! @param cbufOut returns path to the plugin DLL
 static bool FindDllInPluginFolder(const char *path, const char *name, char* cbufOut)
 {
-	sprintf(cbufOut, "%s\\%s\\%s.dll", path, name, name);
+	sprintf(cbufOut, "%s" ORBITER_PATHSEP "%s" ORBITER_PATHSEP "%s" ORBITER_MODULE_EXT, path, name, name);
 	return fs::exists(cbufOut);
 }
 
@@ -578,7 +605,7 @@ void Orbiter::LoadModules(const std::string& path)
 {
 	for (const auto& entry : fs::directory_iterator(path)) {
 		auto fpath = entry.path();
-		if (fpath.extension().string() == ".dll") {
+		if (fpath.extension().string() == ORBITER_MODULE_EXT) {
 			LoadModule(path.c_str(), fpath.stem().string().c_str());
 		}
 	}
@@ -590,7 +617,7 @@ void Orbiter::LoadModules(const std::string& path)
 //-----------------------------------------------------------------------------
 void Orbiter::LoadStartupModules()
 {
-	LoadModules("Modules\\Startup");
+	LoadModules("Modules" ORBITER_PATHSEP "Startup");
 }
 
 //-----------------------------------------------------------------------------
@@ -615,8 +642,12 @@ HINSTANCE Orbiter::LoadModule (const char *path, const char *name)
 		{
 			// Convert to absolute path, otherwise LoadLibraryEx fails with error code 87.
 			// See https://stackoverflow.com/questions/36275535/loadlibraryex-error-87-the-parameter-is-incorrect
-			sprintf(cbuf, "%s\\%s", cwd, cbuf2);
+			sprintf(cbuf, "%s" ORBITER_PATHSEP "%s", cwd, cbuf2);
+#ifdef _WIN32
 			hDLL = LoadLibraryEx(cbuf, NULL, LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_DEFAULT_DIRS);
+#else
+			hDLL = LoadLibrary (cbuf);
+#endif
 		}
 		else
 		{

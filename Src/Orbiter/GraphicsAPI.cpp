@@ -16,7 +16,12 @@
 #include "Log.h"
 #include "Util.h"
 #include "resource.h"
+#ifdef _WIN32
 #include <wincodec.h>
+#else
+#include "stb_image_write.h"
+#include <vector>
+#endif
 #include <filesystem>
 namespace fs = std::filesystem;
 
@@ -56,6 +61,7 @@ GraphicsClient::GraphicsClient (HINSTANCE hInstance): Module (hInstance)
 	surfBltTgt = RENDERTGT_NONE;
 	splashFont = 0;
 
+#ifdef _WIN32
     // Create WIC factory for formatted image output
     HRESULT hr = CoCreateInstance (
         CLSID_WICImagingFactory,
@@ -65,6 +71,9 @@ GraphicsClient::GraphicsClient (HINSTANCE hInstance): Module (hInstance)
     );
 	if (hr != S_OK)
 		m_pIWICFactory = NULL;
+#else
+	m_pIWICFactory = NULL;
+#endif
 		
 }
 
@@ -88,8 +97,9 @@ bool GraphicsClient::clbkInitialise ()
 		NULL, strWndClass};
     RegisterClass (&wndClass);
 
-	if (clbkUseLaunchpadVideoTab() && g_pOrbiter->Launchpad()) {
-		hVid = g_pOrbiter->Launchpad()->GetTab(PG_VID)->TabWnd();
+	orbiter::LaunchpadTab *vidTab = g_pOrbiter->Launchpad() ? g_pOrbiter->Launchpad()->GetTab(PG_VID) : nullptr;
+	if (clbkUseLaunchpadVideoTab() && vidTab) {
+		hVid = vidTab->TabWnd();
 		SetWindowLongPtr (hVid, GWLP_USERDATA, (LONG_PTR)this);
 	} else hVid = NULL;
 
@@ -109,7 +119,7 @@ bool GraphicsClient::clbkInitialise ()
 
 	char fname[256];
 	GetModuleFileName(hModule, fname, 256);
-	((orbiter::DefVideoTab*)g_pOrbiter->Launchpad()->GetTab(PG_VID))->OnGraphicsClientLoaded(this, fname);
+	if (vidTab) ((orbiter::DefVideoTab*)vidTab)->OnGraphicsClientLoaded(this, fname);
 
 	return true;
 }
@@ -362,6 +372,8 @@ void GraphicsClient::ShowDefaultSplash ()
 	//const DWORD bmw = rw, bmh = (rw*10)/16; // source image is 1920x1200, i.e. 16/20 aspect ratio
 	const DWORD bmw = min(rw, (rh*16)/10);
 	const DWORD bmh = (bmw*10)/16;
+#ifdef _WIN32
+	// The splash image is embedded as a Win32 resource; other platforms show the status text only.
 	HMODULE hMod = GetModuleHandle(NULL);
 	HRSRC hRsrc = FindResource(hMod,MAKEINTRESOURCE(IDR_IMAGE1), "IMAGE");
 	HGLOBAL hGlob = LoadResource(hMod, hRsrc);
@@ -376,6 +388,7 @@ void GraphicsClient::ShowDefaultSplash ()
 	if (bmh < rh) tgty = (rh-bmh)/2;
 	if (surf) clbkBlt (NULL, tgtx, tgty, surf, 0, 0, bmw, bmh);
 	clbkReleaseSurface (surf);
+#endif
 
 	oapi::Sketchpad *skp = clbkGetSketchpad (NULL);
 	skp->SetBackgroundMode (oapi::Sketchpad::BK_TRANSPARENT);
@@ -396,6 +409,7 @@ void GraphicsClient::ShowDefaultSplash ()
 
 // ======================================================================
 
+#ifdef _WIN32
 #define DIB_WIDTHBYTES(bits) ((((bits) + 31)>>5)<<2)
 
 // Image decoding engine: extract an image from a decoder and rescale it to the desired size
@@ -494,11 +508,39 @@ HBITMAP GraphicsClient::ReadImageFromFile (const char *fname, UINT w, UINT h)
 	}
 }
 
+#else // !_WIN32
+// Decoding into GDI bitmaps is a Windows facility. Graphics clients on other
+// platforms decode images themselves.
+HBITMAP GraphicsClient::ReadImageFromMemory (BYTE *pBuf, DWORD nBuf, UINT w, UINT h) { return NULL; }
+HBITMAP GraphicsClient::ReadImageFromFile (const char *fname, UINT w, UINT h) { return NULL; }
+#endif // _WIN32
+
 // ======================================================================
 
 bool GraphicsClient::WriteImageDataToFile (const ImageData &data,
 	const char *fname, ImageFileFormat fmt, float quality)
 {
+#ifndef _WIN32
+	// 24 bit BGR rows, as delivered by the graphics clients
+	static const char *ext[4] = {".bmp", ".png", ".jpg", ".tif"};
+	if (data.bpp != 24 || fmt == IMAGE_TIF) return false;
+	if (data.bufsize < data.stride * data.height) return false;
+	std::vector<BYTE> rgb (data.width * data.height * 3);
+	for (UINT y = 0; y < data.height; y++) {
+		const BYTE *src = data.data + y * data.stride;
+		BYTE *dst = rgb.data() + y * data.width * 3;
+		for (UINT x = 0; x < data.width; x++) { dst[0] = src[2]; dst[1] = src[1]; dst[2] = src[0]; src += 3; dst += 3; }
+	}
+	std::string path = std::string (fname) + ext[fmt];
+	int ok = 0;
+	switch (fmt) {
+	case IMAGE_BMP: ok = stbi_write_bmp (path.c_str(), data.width, data.height, 3, rgb.data()); break;
+	case IMAGE_PNG: ok = stbi_write_png (path.c_str(), data.width, data.height, 3, rgb.data(), data.width * 3); break;
+	case IMAGE_JPG: ok = stbi_write_jpg (path.c_str(), data.width, data.height, 3, rgb.data(), (int)(quality * 100.0f)); break;
+	default: break;
+	}
+	return ok != 0;
+#else
 	const char *extension[4] = {".bmp", ".png", ".jpg", ".tif"};
 
 	const GUID FormatGUID[4] = {
@@ -572,6 +614,7 @@ bool GraphicsClient::WriteImageDataToFile (const ImageData &data,
 	piEncoder->Release();
 	piStream->Release();
 	return true;
+#endif // _WIN32
 }
 
 // ======================================================================

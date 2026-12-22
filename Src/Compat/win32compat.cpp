@@ -3,12 +3,14 @@
 // Portable implementations of the few Win32 calls with a platform-neutral meaning.
 
 #include <windows.h>
+#include <shlobj.h>
 #include <chrono>
 #include <thread>
 #include <filesystem>
 #include <system_error>
 #include <dlfcn.h>
 #include <limits.h>
+#include <string>
 
 namespace fs = std::filesystem;
 static thread_local DWORD g_lastError = 0;
@@ -117,4 +119,59 @@ HMODULE GetModuleHandleA(const char *name)
 {
 	if (!name) return (HMODULE)dlopen(nullptr, RTLD_NOW);
 	return (HMODULE)dlopen(name, RTLD_NOW | RTLD_NOLOAD);
+}
+
+// UTF-8 <-> wchar_t. Only CP_UTF8/CP_ACP with UTF-8 data are meaningful here.
+int MultiByteToWideChar(UINT, DWORD, const char *src, int nsrc, wchar_t *dst, int ndst)
+{
+	if (!src) return 0;
+	std::string in = nsrc < 0 ? std::string(src) : std::string(src, (size_t)nsrc);
+	std::wstring out;
+	for (size_t i = 0; i < in.size();) {
+		unsigned char c = (unsigned char)in[i];
+		uint32_t cp; int n;
+		if (c < 0x80) { cp = c; n = 1; }
+		else if ((c >> 5) == 0x6) { cp = c & 0x1F; n = 2; }
+		else if ((c >> 4) == 0xE) { cp = c & 0x0F; n = 3; }
+		else if ((c >> 3) == 0x1E) { cp = c & 0x07; n = 4; }
+		else { cp = c; n = 1; } // not UTF-8: pass the byte through (Latin-1)
+		if (i + n > in.size()) { cp = c; n = 1; }
+		for (int k = 1; k < n; k++) cp = (cp << 6) | ((unsigned char)in[i + k] & 0x3F);
+		out.push_back((wchar_t)cp);
+		i += n;
+	}
+	int need = (int)out.size() + (nsrc < 0 ? 1 : 0);
+	if (!dst || !ndst) return need;
+	int n = std::min(need, ndst);
+	for (int i = 0; i < n; i++) dst[i] = i < (int)out.size() ? out[i] : L'\0';
+	return n;
+}
+
+int WideCharToMultiByte(UINT, DWORD, const wchar_t *src, int nsrc, char *dst, int ndst, const char *, BOOL *usedDef)
+{
+	if (usedDef) *usedDef = FALSE;
+	if (!src) return 0;
+	size_t len = nsrc < 0 ? wcslen(src) : (size_t)nsrc;
+	std::string out;
+	for (size_t i = 0; i < len; i++) {
+		uint32_t cp = (uint32_t)src[i];
+		if (cp < 0x80) out.push_back((char)cp);
+		else if (cp < 0x800) { out.push_back((char)(0xC0 | (cp >> 6))); out.push_back((char)(0x80 | (cp & 0x3F))); }
+		else if (cp < 0x10000) { out.push_back((char)(0xE0 | (cp >> 12))); out.push_back((char)(0x80 | ((cp >> 6) & 0x3F))); out.push_back((char)(0x80 | (cp & 0x3F))); }
+		else { out.push_back((char)(0xF0 | (cp >> 18))); out.push_back((char)(0x80 | ((cp >> 12) & 0x3F))); out.push_back((char)(0x80 | ((cp >> 6) & 0x3F))); out.push_back((char)(0x80 | (cp & 0x3F))); }
+	}
+	int need = (int)out.size() + (nsrc < 0 ? 1 : 0);
+	if (!dst || !ndst) return need;
+	int n = std::min(need, ndst);
+	for (int i = 0; i < n; i++) dst[i] = i < (int)out.size() ? out[i] : '\0';
+	return n;
+}
+
+int SHCreateDirectoryExA(HWND, const char *path, const SECURITY_ATTRIBUTES *)
+{
+	std::string p(path ? path : "");
+	std::replace(p.begin(), p.end(), '\\', '/');
+	std::error_code ec;
+	fs::create_directories(p, ec);
+	return ec ? 1 : ERROR_SUCCESS;
 }

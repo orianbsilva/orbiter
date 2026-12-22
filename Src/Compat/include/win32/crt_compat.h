@@ -37,6 +37,7 @@
 #define _popen     popen
 #define _pclose    pclose
 #define _putenv    putenv
+#define _execl     execl
 #define _tzset     tzset
 #define _open      open
 #define _close     close

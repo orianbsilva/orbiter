@@ -23,7 +23,7 @@ set(ORBITER_COMPAT_INCLUDE_DIR ${ORBITER_COMPAT_DIR}/include)
 
 # MSVC accepts a number of constructs that GCC/Clang reject by default.
 add_compile_options(
-	-fpermissive
+	-ferror-limit=0
 	-Wno-write-strings
 	-Wno-narrowing
 	-Wno-multichar
@@ -45,6 +45,17 @@ add_subdirectory(Extern/zlib)
 add_subdirectory(Extern/imgui)
 
 FetchContent_MakeAvailable(imgui implot)
+
+# stb single-file libraries (image decoding/encoding, font rasterising)
+FetchContent_Declare(stb
+	GIT_REPOSITORY https://github.com/nothings/stb.git
+	GIT_TAG        21866938dc8288aec83f31bb02e655a0d3847cd7
+	SOURCE_SUBDIR  _noop_header_only
+)
+FetchContent_MakeAvailable(stb)
+add_library(stb_impl STATIC ${ORBITER_COMPAT_DIR}/stb_impl.c)
+target_include_directories(stb_impl PUBLIC ${stb_SOURCE_DIR})
+
 
 # ---------------------------------------------------------------------------
 # Win32 stand-in library
@@ -100,7 +111,7 @@ target_include_directories(Orbiter PUBLIC
 	${imgui_SOURCE_DIR}/backends
 	${implot_SOURCE_DIR}
 )
-target_link_libraries(Orbiter PUBLIC win32compat zlib lua SDL3::SDL3)
+target_link_libraries(Orbiter PUBLIC win32compat stb_impl zlib lua SDL3::SDL3)
 
 string(TIMESTAMP DATE "%d %b %Y")
 string(TIMESTAMP VERSION "%y%m%d")
