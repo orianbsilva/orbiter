@@ -81,7 +81,8 @@ void VkVBase::PrepareRender(VkCommandBuffer cmd, uint32_t frameIdx, bool interna
 			const VkMesh::GroupRec *grp = s.mesh->GetGroupRec(g);
 			if (!grp)
 				continue;
-			if (ray && !(grp->UsrFlag & 0x3u) && !s.mesh->IsGroupAdditive(g) && !s.mesh->IsGroupTranslucent(g))
+			// Only upright structures cast shadows; the flat ones (pads, markings) lie on the ground
+			if (ray && s.aboveShadows && !(grp->UsrFlag & 0x3u) && !s.mesh->IsGroupAdditive(g) && !s.mesh->IsGroupTranslucent(g))
 				ray->AddInstance(grp->geom, s.mesh->GetGroupWorldMatrix(g, mWorld));
 			if (grp->TexIdx == 0)
 				continue;
