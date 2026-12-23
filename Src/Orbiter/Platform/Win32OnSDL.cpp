@@ -18,6 +18,7 @@
 // the window (Wayland does not expose global window positions).
 // ======================================================================
 
+#include <cmath>
 #include <windows.h>
 #include <SDL3/SDL.h>
 #include <deque>
@@ -43,6 +44,8 @@ std::deque<MSG> g_queue;
 SDL_Window *g_focus = nullptr;
 SDL_Window *g_main = nullptr;
 bool g_sdlReady = false;
+static SDL_Window *g_dragLock = nullptr; // window whose cursor is locked for a drag
+static float g_dragX = 0, g_dragY = 0;    // virtual cursor position while locked
 bool g_imguiReady = false;
 std::deque<orbiter::platform::KeyEvent> g_keyEvents;
 
@@ -154,6 +157,13 @@ void Translate(const SDL_Event &e)
 			Push(w, WM_SIZE, SIZE_MINIMIZED, 0);
 		break;
 	case SDL_EVENT_MOUSE_MOTION:
+		if (g_dragLock) {
+			// Cursor is locked for a camera drag: only the motion counts, and the window
+			// procedure must keep seeing the point where the drag started
+			g_dragX += e.motion.xrel;
+			g_dragY += e.motion.yrel;
+			break;
+		}
 		if (SDL_Window *w = SDL_GetWindowFromID(e.motion.windowID); w && g_windows.count(w))
 			Push(w, WM_MOUSEMOVE, MouseKeyFlags(), MAKELPARAM((int)e.motion.x, (int)e.motion.y));
 		break;
@@ -452,15 +462,25 @@ int ShowCursor(BOOL show)
 
 static HWND g_capture = nullptr;
 HWND SetCapture(HWND hWnd) { HWND p = g_capture; g_capture = hWnd; if (g_sdlReady) SDL_CaptureMouse(true); return p; }
-BOOL ReleaseCapture() { g_capture = nullptr; if (g_sdlReady) SDL_CaptureMouse(false); return TRUE; }
+BOOL ReleaseCapture()
+{
+	g_capture = nullptr;
+	if (g_sdlReady) SDL_CaptureMouse(false);
+	if (g_dragLock) {
+		SDL_SetWindowRelativeMouseMode(g_dragLock, false);
+		g_dragLock = nullptr;
+	}
+	return TRUE;
+}
 HWND GetCapture() { return g_capture; }
 
 BOOL GetCursorPos(POINT *pt)
 {
 	if (!pt) return FALSE;
 	float x = 0, y = 0;
-	if (g_sdlReady) SDL_GetMouseState(&x, &y);
-	pt->x = (LONG)x; pt->y = (LONG)y;
+	if (g_dragLock) { x = g_dragX; y = g_dragY; }
+	else if (g_sdlReady) SDL_GetMouseState(&x, &y);
+	pt->x = (LONG)lroundf(x); pt->y = (LONG)lroundf(y);
 	return TRUE;
 }
 
@@ -468,6 +488,19 @@ BOOL SetCursorPos(int x, int y)
 {
 	SDL_Window *w = g_focus ? g_focus : g_main;
 	if (!w) return FALSE;
+	// Orbiter warps the cursor back every frame while the camera is dragged and reads how far
+	// it got since. Wayland does not let clients move the cursor, so the cursor is locked
+	// instead (relative mode) and a virtual position stands in for it until the capture ends.
+	if (g_capture) {
+		if (!g_dragLock && SDL_SetWindowRelativeMouseMode(w, true))
+			g_dragLock = w;
+		if (g_dragLock) {
+			// Keep the fraction of a pixel that the integer interface could not report
+			g_dragX = (float)x + (g_dragX - lroundf(g_dragX));
+			g_dragY = (float)y + (g_dragY - lroundf(g_dragY));
+			return TRUE;
+		}
+	}
 	SDL_WarpMouseInWindow(w, (float)x, (float)y);
 	return TRUE;
 }
