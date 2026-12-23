@@ -88,6 +88,7 @@ private:
 	std::vector<MeshRec> meshlist;
 	ANIMATION *anim = nullptr;
 	VkSun sunLight{};
+	VkEnvLight envLight{};
 
 	std::map<UINT, double> currentstate;
 	std::unordered_map<MGROUP_TRANSFORM *, DefAnimState> defstate;

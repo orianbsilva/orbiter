@@ -61,6 +61,7 @@ bool VkVBase::Update(bool bMainScene)
 		return false;
 
 	sunLight = *scn->GetSunLight();
+	envLight = scn->ComputeEnvLight(gpos);
 
 	return true;
 }
@@ -150,6 +151,9 @@ void VkVBase::DrawStructures(VkCommandBuffer cmd, bool translucentStage)
 				bTextured ? 1.0f : 0.0f,
 				(grp.UsrFlag & 0x04u) ? 1.0f : 0.0f,
 				(grp.UsrFlag & 0x10u) ? 1.0f : 0.0f);
+			ubo.skyLight    = envLight.sky;
+			ubo.groundLight = envLight.ground;
+			ubo.upDir       = envLight.up;
 
 			renderer->DrawMeshGroup(cmd, frameIdx, pass, ubo, texView, true, mesh, g);
 		}

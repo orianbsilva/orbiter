@@ -17,6 +17,9 @@ layout(set = 0, binding = 0) uniform MeshDrawUBO {
 	vec4 matSpecular; // rgb, a = specular power
 	vec4 matEmissive; // rgba
 	vec4 flags;       // x = mtrlAlpha, y = textured (1/0), z = fullyLit (1/0), w = noColor (1/0)
+	vec4 skyLight;    // rgb = light arriving from the sky hemisphere
+	vec4 groundLight; // rgb = sun light bounced off the ground below
+	vec4 upDir;       // xyz = local vertical (away from the nearest body), w = 1 if valid
 } ubo;
 
 layout(location = 0) in vec3 inPos;

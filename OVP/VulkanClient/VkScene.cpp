@@ -795,3 +795,72 @@ void VkScene::GetCameraLngLat(double *lng, double *lat) const
 	if (lng) *lng = Camera.lng;
 	if (lat) *lat = Camera.lat;
 }
+
+// ==============================================================
+// Environment light
+// ==============================================================
+VkEnvLight VkScene::ComputeEnvLight(const VECTOR3 &gpos) const
+{
+	VkEnvLight env;
+
+	// The body that fills most of the sky below
+	OBJHANDLE hBody = nullptr;
+	double bestRatio = 1e30, bodyRad = 0.0, r = 0.0;
+	VECTOR3 rel{};
+	const DWORD nBody = oapiGetGbodyCount();
+	for (DWORD i = 0; i < nBody; ++i) {
+		OBJHANDLE h = oapiGetGbodyByIndex(i);
+		if (!h || h == hSun || oapiGetObjectType(h) != OBJTP_PLANET)
+			continue;
+		VECTOR3 bpos;
+		oapiGetGlobalPos(h, &bpos);
+		const VECTOR3 d = gpos - bpos;
+		const double dist = length(d);
+		const double rad = oapiGetSize(h);
+		if (rad <= 0.0 || dist <= 0.0)
+			continue;
+		const double ratio = dist / rad;
+		if (ratio < bestRatio) {
+			bestRatio = ratio; hBody = h; bodyRad = rad; r = dist; rel = d;
+		}
+	}
+	if (!hBody || bestRatio > 3.0)
+		return env; // deep space: nothing but the sun
+
+	const VECTOR3 up = rel / r;
+	env.up = oapi::FVECTOR4((float)up.x, (float)up.y, (float)up.z, 1.0f);
+
+	// Sun elevation at this point (sunLight.Dir points from the sun into the scene)
+	const double cosZ = -(up.x * sunLight.Dir.x + up.y * sunLight.Dir.y + up.z * sunLight.Dir.z);
+
+	// Sunlit ground: scales with the solid angle the body covers and the sun's elevation
+	const double rr = std::min(1.0, bodyRad / r);
+	const double groundCover = 1.0 - std::sqrt(std::max(0.0, 1.0 - rr * rr));
+	const double groundSun = std::clamp(cosZ * 1.1 + 0.05, 0.0, 1.0);
+
+	const ATMCONST *atm = oapiGetPlanetAtmConstants(hBody);
+	const double alt = r - bodyRad;
+	double skyK = 0.0;
+	VECTOR3 skyCol = _V(0.0, 0.0, 0.0);
+	if (atm && atm->rho0 > 0.0 && alt < atm->altlimit) {
+		ATMPARAM prm{};
+		oapiGetPlanetAtmParams(hBody, r, &prm);
+		const double dens = std::clamp(prm.rho / atm->rho0, 0.0, 1.0);
+		// Sky brightness falls off slowly with density and survives a little past sunset
+		const double t = std::clamp((cosZ + 0.12) / 0.37, 0.0, 1.0);
+		const double day = t * t * (3.0 - 2.0 * t);
+		skyK = std::pow(dens, 0.3) * day;
+		const double m = std::max({ atm->color0.x, atm->color0.y, atm->color0.z, 1e-3 });
+		// Scattered sky light is the sky's hue pulled towards white
+		skyCol = (atm->color0 / m) * 0.65 + _V(0.35, 0.35, 0.35);
+	}
+
+	const double skyGain = 0.38 * skyK;
+	env.sky = oapi::FVECTOR4((float)(skyCol.x * skyGain), (float)(skyCol.y * skyGain), (float)(skyCol.z * skyGain), 0.0f);
+
+	// Ground albedo: vegetated/ocean worlds reflect a bit more than bare regolith
+	const double albedo = atm ? 0.22 : 0.13;
+	const double g = albedo * groundSun * groundCover + 0.25 * skyGain * groundCover;
+	env.ground = oapi::FVECTOR4((float)g, (float)g, (float)(g * 0.95), 0.0f);
+	return env;
+}

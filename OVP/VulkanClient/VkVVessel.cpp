@@ -187,6 +187,8 @@ bool VkVVessel::Update(bool bMainScene)
 	VkVObject::Update(bMainScene);
 	if (scn && scn->GetSunLight())
 		sunLight = *scn->GetSunLight();
+	if (scn)
+		envLight = scn->ComputeEnvLight(gpos);
 	return true;
 }
 
@@ -920,6 +922,9 @@ bool VkVVessel::RenderStage(VkCommandBuffer cmd, bool internalPass, bool translu
 				bTextured ? 1.0f : 0.0f,
 				(grp.UsrFlag & 0x04u) ? 1.0f : 0.0f,
 				(grp.UsrFlag & 0x10u) ? 1.0f : 0.0f);
+			ubo.skyLight    = envLight.sky;
+			ubo.groundLight = envLight.ground;
+			ubo.upDir       = envLight.up;
 
 			renderer->DrawMeshGroup(cmd, frameIdx, pass, ubo, texView, useWrap, *rec.mesh, g);
 		}

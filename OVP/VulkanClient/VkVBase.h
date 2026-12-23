@@ -43,6 +43,7 @@ private:
 	VkVPlanet *vP = nullptr;
 	std::vector<Structure> meshes;
 	VkSun sunLight{};
+	VkEnvLight envLight{};
 };
 
 #endif // !__VKCLIENT_VKVBASE_H

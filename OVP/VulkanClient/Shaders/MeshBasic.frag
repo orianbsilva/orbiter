@@ -17,6 +17,9 @@ layout(set = 0, binding = 0) uniform MeshDrawUBO {
 	vec4 matSpecular; // rgb, a = specular power
 	vec4 matEmissive; // rgba
 	vec4 flags;       // x = mtrlAlpha, y = textured (1/0), z = fullyLit (1/0), w = noColor (1/0)
+	vec4 skyLight;    // rgb = light arriving from the sky hemisphere
+	vec4 groundLight; // rgb = sun light bounced off the ground below
+	vec4 upDir;       // xyz = local vertical (away from the nearest body), w = 1 if valid
 } ubo;
 
 layout(set = 1, binding = 0) uniform sampler2D uTex;
@@ -50,7 +53,14 @@ void main()
 		if (ubo.flags.w > 0.5)
 			cDiff.rgb = vec3(1.0);
 
-		vec3 lit = (ubo.matDiffuse.rgb * (dLN * cSun)) +
+		// Environment light: sky above, sunlit ground below, blended by the normal's elevation
+		vec3 env = vec3(0.0);
+		if (ubo.upDir.w > 0.5) {
+			float hemi = 0.5 + 0.5 * dot(nrmW, ubo.upDir.xyz);
+			env = mix(ubo.groundLight.rgb, ubo.skyLight.rgb, hemi);
+		}
+
+		vec3 lit = (ubo.matDiffuse.rgb * (dLN * cSun + env)) +
 			(ubo.matAmbient.rgb * ubo.sunDir.w) +
 			ubo.matEmissive.rgb;
 		cDiff.rgb *= clamp(lit, 0.0, 1.0);

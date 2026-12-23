@@ -43,6 +43,16 @@ struct VkSun {
 };
 
 /**
+ * \brief Diffuse environment light at a point near a celestial body: what reaches a
+ * surface from the sky and from the sunlit ground, in addition to direct sunlight.
+ */
+struct VkEnvLight {
+	oapi::FVECTOR4 sky{ 0.0f, 0.0f, 0.0f, 0.0f };
+	oapi::FVECTOR4 ground{ 0.0f, 0.0f, 0.0f, 0.0f };
+	oapi::FVECTOR4 up{ 0.0f, 1.0f, 0.0f, 0.0f }; ///< w = 1 when a body is close enough to matter
+};
+
+/**
  * \brief Represents a 3D world view with camera frustum stack, visual lifecycle,
  * and per-frame scene rendering coordination.
  */
@@ -171,6 +181,8 @@ public:
 
 	OBJHANDLE GetSun() const { return hSun; }
 	const VkSun *GetSunLight() const { return &sunLight; }
+	/// Environment light at global position \a gpos (zero in deep space).
+	VkEnvLight ComputeEnvLight(const VECTOR3 &gpos) const;
 	VECTOR3 GetSkyColour() const { return sky_color; }
 	DWORD GetViewW() const { return viewW; }
 	DWORD GetViewH() const { return viewH; }

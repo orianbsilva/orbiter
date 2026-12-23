@@ -44,8 +44,11 @@ struct VkMeshDrawUBO {
 	oapi::FVECTOR4 matSpecular; ///< rgb, a = specular power
 	oapi::FVECTOR4 matEmissive; ///< rgba
 	oapi::FVECTOR4 flags;       ///< x = mtrlAlpha, y = textured, z = fullyLit, w = noColor
+	oapi::FVECTOR4 skyLight;    ///< rgb = light from the sky hemisphere
+	oapi::FVECTOR4 groundLight; ///< rgb = sun light bounced off the ground
+	oapi::FVECTOR4 upDir;       ///< xyz = local vertical, w = 1 if valid
 };
-static_assert(sizeof(VkMeshDrawUBO) == 240, "VkMeshDrawUBO must match std140 layout");
+static_assert(sizeof(VkMeshDrawUBO) == 288, "VkMeshDrawUBO must match std140 layout");
 
 /**
  * \brief Manages MeshBasic and Billboard Vulkan pipelines, dynamic UBO ring buffers,
