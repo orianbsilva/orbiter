@@ -55,8 +55,9 @@ struct VkPlanetDrawUBO {
 	oapi::FVECTOR4 atmoR;        ///< rgb = Rayleigh scattering [1/m], w = Rayleigh scale height [m]
 	oapi::FVECTOR4 atmoM;        ///< x = Mie scattering [1/m], y = Mie scale height [m], z = Mie asymmetry, w = atmosphere height [m]
 	oapi::FVECTOR4 atmoX;        ///< x = ozone strength, y = solar irradiance
+	oapi::FVECTOR4 atmoSky;      ///< rgb = sky light on level ground below the camera (linear)
 };
-static_assert(sizeof(VkPlanetDrawUBO) == 368, "VkPlanetDrawUBO must match std140 layout");
+static_assert(sizeof(VkPlanetDrawUBO) == 384, "VkPlanetDrawUBO must match std140 layout");
 
 /**
  * \brief Manages NewPlanetBasic and PlanetRing pipelines, dynamic UBO ring buffers,

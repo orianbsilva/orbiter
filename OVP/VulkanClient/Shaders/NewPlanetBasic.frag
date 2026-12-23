@@ -17,6 +17,7 @@ layout(set = 0, binding = 0) uniform PlanetDrawUBO {
 	vec4 atmoR;        // rgb = Rayleigh scattering [1/m], w = Rayleigh scale height [m]
 	vec4 atmoM;        // x = Mie scattering [1/m], y = Mie scale height [m], z = Mie asymmetry, w = atmosphere height [m]
 	vec4 atmoX;        // x = ozone strength, y = solar irradiance
+	vec4 atmoSky;      // rgb = sky light on level ground below the camera (linear)
 } ubo;
 
 layout(set = 1, binding = 0) uniform sampler2D tDiff;
@@ -211,7 +212,7 @@ void main()
 
 		// Sky light: sunlight scattered by the atmosphere, so it carries the sky's hue,
 		// fades with the sun and is all that lights ground in shadow
-		vec3 cSky = ToLinear(mix(ubo.atmoColor.rgb, vec3(1.0), 0.3)) * (0.20 * sunVis);
+		vec3 cSky = ubo.atmoSky.rgb * sunVis;
 		vec3 cLit = cTex.rgb * (sunTint * fDiff + cSky);
 		cLit += sunTint * spec * 1.15;
 

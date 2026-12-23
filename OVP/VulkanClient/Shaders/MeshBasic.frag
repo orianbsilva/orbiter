@@ -86,7 +86,7 @@ void main()
 		if (ubo.upDir.w > 0.5) {
 			float hemi = 0.5 + 0.5 * dot(nrmW, ubo.upDir.xyz);
 			// Indirect light is sunlight too: it carries the colour of the sun and vanishes with it
-			env = mix(ubo.groundLight.rgb, ubo.skyLight.rgb, hemi) * cSun;
+			env = mix(ubo.groundLight.rgb, ubo.skyLight.rgb, hemi);
 		}
 
 		// No clamp: the scene target holds light, the tone curve deals with the range

@@ -52,6 +52,7 @@ struct VkEnvLight {
 	oapi::FVECTOR4 sky{ 0.0f, 0.0f, 0.0f, 0.0f };
 	oapi::FVECTOR4 ground{ 0.0f, 0.0f, 0.0f, 0.0f };
 	oapi::FVECTOR4 up{ 0.0f, 1.0f, 0.0f, 0.0f }; ///< w = 1 when a body is close enough to matter
+	oapi::FVECTOR4 sunT{ 1.0f, 1.0f, 1.0f, 1.0f }; ///< what the air leaves of the direct sun (display-referred factor)
 };
 
 /**

@@ -63,6 +63,9 @@ bool VkVBase::Update(bool bMainScene)
 
 	sunLight = *scn->GetSunLight();
 	envLight = scn->ComputeEnvLight(gpos);
+	sunLight.Color.x *= envLight.sunT.x;
+	sunLight.Color.y *= envLight.sunT.y;
+	sunLight.Color.z *= envLight.sunT.z;
 
 	return true;
 }

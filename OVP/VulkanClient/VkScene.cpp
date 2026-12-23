@@ -875,6 +875,91 @@ void VkScene::GetCameraLngLat(double *lng, double *lat) const
 // ==============================================================
 // Environment light
 // ==============================================================
+namespace {
+
+// The atmosphere model of Shaders/Atmosphere.glsl, evaluated on the CPU for the light
+// that reaches a single point (a vessel, a base)
+struct AtmoCpu {
+	const VkAtmoParams &a;
+
+	VECTOR3 Density(double h) const
+	{
+		h = std::max(h, 0.0);
+		return _V(std::exp(-h / a.hR), std::exp(-h / a.hM), a.ozone * std::max(0.0, 1.0 - std::abs(h - 25000.0) / 15000.0));
+	}
+	VECTOR3 Transmit(const VECTOR3 &od) const
+	{
+		const double m = a.betaM * 1.11 * od.y;
+		return _V(std::exp(-(a.betaR[0] * od.x + m + 0.650e-6 * od.z)),
+		          std::exp(-(a.betaR[1] * od.x + m + 1.881e-6 * od.z)),
+		          std::exp(-(a.betaR[2] * od.x + m + 0.085e-6 * od.z)));
+	}
+	bool SunDepth(const VECTOR3 &p, const VECTOR3 &sun, VECTOR3 &od) const
+	{
+		od = _V(0, 0, 0);
+		const double r2 = dotp(p, p), b = dotp(p, sun);
+		const double R = a.planetRad, rs = R + a.height;
+		if (b < 0.0 && r2 - b * b < R * R)
+			return false;
+		const double disc = b * b - r2 + rs * rs;
+		if (disc <= 0.0)
+			return true;
+		const double sq = std::sqrt(disc);
+		const double t0 = std::max(0.0, -b - sq), t1 = -b + sq;
+		const int N = 6;
+		const double dt = (t1 - t0) / N;
+		for (int i = 0; i < N; ++i)
+			od += Density(length(p + sun * (t0 + (i + 0.5) * dt)) - R) * dt;
+		return true;
+	}
+	/// Radiance arriving at o from direction d, per unit of solar irradiance
+	VECTOR3 Scatter(const VECTOR3 &o, const VECTOR3 &d, const VECTOR3 &sun, int n) const
+	{
+		const double R = a.planetRad, rs = R + a.height;
+		const double r2 = dotp(o, o), b = dotp(o, d);
+		const double discA = b * b - r2 + rs * rs;
+		if (discA <= 0.0)
+			return _V(0, 0, 0);
+		const double sA = std::sqrt(discA);
+		const double t0 = std::max(0.0, -b - sA);
+		double t1 = -b + sA;
+		const double discG = b * b - r2 + R * R;
+		if (b < 0.0 && discG > 0.0)
+			t1 = std::min(t1, -b - std::sqrt(discG));
+		if (t1 <= t0)
+			return _V(0, 0, 0);
+
+		const double mu = dotp(d, sun), g = a.g, g2 = g * g;
+		const double pR = 3.0 / (16.0 * PI) * (1.0 + mu * mu);
+		const double pM = 3.0 / (8.0 * PI) * ((1.0 - g2) * (1.0 + mu * mu)) /
+			((2.0 + g2) * std::pow(std::max(1.0 + g2 - 2.0 * g * mu, 1e-4), 1.5));
+		VECTOR3 od = _V(0, 0, 0), sumR = _V(0, 0, 0), sumM = _V(0, 0, 0);
+		const double len = t1 - t0;
+		double prev = 0.0;
+		for (int i = 0; i < n; ++i) {
+			const double f = double(i + 1) / n, end = len * f * f, dt = end - prev;
+			const VECTOR3 p = o + d * (t0 + prev + 0.5 * dt);
+			prev = end;
+			const VECTOR3 dens = Density(length(p) - R) * dt;
+			VECTOR3 odSun;
+			if (SunDepth(p, sun, odSun)) {
+				const VECTOR3 tr = Transmit(od + dens * 0.5 + odSun);
+				sumR += tr * dens.x;
+				sumM += tr * dens.y;
+			}
+			od += dens;
+		}
+		VECTOR3 L;
+		for (int c = 0; c < 3; ++c) {
+			const double multi = 1.0 + std::min(a.betaR[c] * a.hR * 4.0, 0.6);
+			L.data[c] = sumR.data[c] * a.betaR[c] * pR * multi + sumM.data[c] * a.betaM * pM;
+		}
+		return L;
+	}
+};
+
+} // namespace
+
 VkEnvLight VkScene::ComputeEnvLight(const VECTOR3 &gpos) const
 {
 	VkEnvLight env;
@@ -906,38 +991,49 @@ VkEnvLight VkScene::ComputeEnvLight(const VECTOR3 &gpos) const
 	const VECTOR3 up = rel / r;
 	env.up = oapi::FVECTOR4((float)up.x, (float)up.y, (float)up.z, 1.0f);
 
-	// Sun elevation at this point (sunLight.Dir points from the sun into the scene)
-	const double cosZ = -(up.x * sunLight.Dir.x + up.y * sunLight.Dir.y + up.z * sunLight.Dir.z);
+	// sunLight.Dir points from the sun into the scene
+	const VECTOR3 sun = _V(-sunLight.Dir.x, -sunLight.Dir.y, -sunLight.Dir.z);
+	const double cosZ = dotp(up, sun);
 
-	// Sunlit ground: scales with the solid angle the body covers and the sun's elevation
+	// Direct sun after the air on its way, and the sky's light on a surface facing up.
+	// Both are per unit of what a white surface facing the unobstructed sun reflects.
+	VECTOR3 sunT = _V(1, 1, 1), sky = _V(0, 0, 0);
+	const VkAtmoParams ap = ComputeAtmoParams(hBody);
+	if (ap.valid && r - bodyRad < ap.height) {
+		const AtmoCpu atmo{ ap };
+		const VECTOR3 o = up * std::max(r, bodyRad + 1.0);
+		VECTOR3 od;
+		sunT = atmo.SunDepth(o, sun, od) ? atmo.Transmit(od) : _V(0, 0, 0);
+
+		// Cosine-weighted directions over the sky: their plain average is the irradiance over pi
+		VECTOR3 t1 = crossp(up, std::abs(up.y) < 0.9 ? _V(0, 1, 0) : _V(1, 0, 0));
+		t1 = unit(t1);
+		const VECTOR3 t2 = crossp(up, t1);
+		const int nRing = 3, nAz = 6;
+		for (int i = 0; i < nRing; ++i) {
+			const double sinT = std::sqrt((i + 0.5) / nRing), cosT = std::sqrt(1.0 - sinT * sinT);
+			for (int k = 0; k < nAz; ++k) {
+				const double phi = PI2 * (k + 0.5 * (i & 1)) / nAz;
+				const VECTOR3 d = up * cosT + (t1 * std::cos(phi) + t2 * std::sin(phi)) * sinT;
+				sky += atmo.Scatter(o, d, sun, 8);
+			}
+		}
+		sky *= ap.sunE / (nRing * nAz);
+	}
+	env.sky = oapi::FVECTOR4((float)sky.x, (float)sky.y, (float)sky.z, 0.0f);
+	// The sun colour the shaders take is display-referred
+	env.sunT = oapi::FVECTOR4((float)std::pow(sunT.x, 1.0 / 2.2), (float)std::pow(sunT.y, 1.0 / 2.2), (float)std::pow(sunT.z, 1.0 / 2.2), 1.0f);
+
+	// The ground below reflects the sun and sky that reach it. Its albedo is an average for the
+	// kind of body, not what is actually underneath.
 	const double rr = std::min(1.0, bodyRad / r);
 	const double groundCover = 1.0 - std::sqrt(std::max(0.0, 1.0 - rr * rr));
-	const double groundSun = std::clamp(cosZ * 1.1 + 0.05, 0.0, 1.0);
-
-	const ATMCONST *atm = oapiGetPlanetAtmConstants(hBody);
-	const double alt = r - bodyRad;
-	double skyK = 0.0;
-	VECTOR3 skyCol = _V(0.0, 0.0, 0.0);
-	if (atm && atm->rho0 > 0.0 && alt < atm->altlimit) {
-		ATMPARAM prm{};
-		oapiGetPlanetAtmParams(hBody, r, &prm);
-		const double dens = std::clamp(prm.rho / atm->rho0, 0.0, 1.0);
-		// Sky brightness falls off slowly with density and survives a little past sunset
-		const double t = std::clamp((cosZ + 0.12) / 0.37, 0.0, 1.0);
-		const double day = t * t * (3.0 - 2.0 * t);
-		skyK = std::pow(dens, 0.3) * day;
-		const double m = std::max({ atm->color0.x, atm->color0.y, atm->color0.z, 1e-3 });
-		// Scattered sky light is the sky's hue pulled towards white
-		skyCol = (atm->color0 / m) * 0.65 + _V(0.35, 0.35, 0.35);
-	}
-
-	const double skyGain = 0.20 * skyK; // sky irradiance relative to direct sunlight, in linear light
-	env.sky = oapi::FVECTOR4((float)(skyCol.x * skyGain), (float)(skyCol.y * skyGain), (float)(skyCol.z * skyGain), 0.0f);
-
-	// Ground albedo: vegetated/ocean worlds reflect a bit more than bare regolith
-	const double albedo = atm ? 0.22 : 0.13;
-	const double g = albedo * groundSun * groundCover + 0.25 * skyGain * groundCover;
-	env.ground = oapi::FVECTOR4((float)g, (float)g, (float)(g * 0.95), 0.0f);
+	const VECTOR3 albedo = ap.valid ? _V(0.20, 0.21, 0.17) : _V(0.13, 0.13, 0.13);
+	const double cz = std::max(0.0, cosZ);
+	env.ground = oapi::FVECTOR4(
+		(float)(albedo.x * (sunT.x * cz + sky.x) * groundCover),
+		(float)(albedo.y * (sunT.y * cz + sky.y) * groundCover),
+		(float)(albedo.z * (sunT.z * cz + sky.z) * groundCover), 0.0f);
 	return env;
 }
 
