@@ -25,6 +25,7 @@ class VkPadPipeline;
 class VkPanel2D;
 class VkSurfNative;
 class VkScene;
+class VkParticleStream;
 class VkMeshMgr;
 
 namespace oapi {
@@ -145,6 +146,8 @@ public:
 	VkSwapchain *GetSwapchain() const { return swapchain.get(); }
 	VkPadPipeline *GetPadPipeline() const { return skpPipeline.get(); }
 	VkScene *GetScene() const { return scene.get(); }
+	/// Particle streams created by vessels; the scene updates, draws and expires them.
+	std::vector<std::unique_ptr<VkParticleStream>> &ParticleStreams() { return particleStreams; }
 	VkMeshMgr *GetMeshManager() const { return meshMgr.get(); }
 
 protected:
@@ -189,7 +192,7 @@ private:
 	mutable std::unordered_set<Font *> fontCatalog;                  ///< All live VkPadFont instances (not tied to a session)
 	mutable std::unordered_set<Pen *> penCatalog;                    ///< All live VkPadPen instances
 	mutable std::unordered_set<Brush *> brushCatalog;                ///< All live VkPadBrush instances
-	std::vector<std::unique_ptr<ParticleStream>> stubParticleStreams; // STUB (Phase 4): Vessel exhaust stream placeholders
+	std::vector<std::unique_ptr<VkParticleStream>> particleStreams;
 	uint64_t frameCounter = 0;                                       ///< Monotonic count of acquired swapchain frames in this session
 	HWND renderWnd = nullptr;                                        ///< Active Win32 render window handle
 	SURFHANDLE bltGroupTgt = RENDERTGT_NONE;                         ///< Current target set by clbkBeginBltGroup

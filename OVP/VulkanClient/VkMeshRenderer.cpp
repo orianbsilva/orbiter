@@ -16,6 +16,8 @@
 #include "Shaders/MeshBasicVertSpv.h"
 #include "Shaders/MeshBasicFragSpv.h"
 #include "Shaders/MeshBasicRTFragSpv.h"
+#include "Shaders/FxVertSpv.h"
+#include "Shaders/FxFragSpv.h"
 #include "VkRayScene.h"
 #include <algorithm>
 #include <cstddef>
@@ -77,11 +79,15 @@ void VkMeshRenderer::Destroy()
 	if (ctx && ctx->IsValid()) {
 		const VkDevice dev = ctx->Device();
 		DestroyPipelines();
+		fxIndices.Destroy(*ctx);
 
 		for (FrameResources &fr : frames) {
 			for (UboChunk &c : fr.uboChunks)
 				c.buf.Destroy(*ctx);
 			fr.uboChunks.clear();
+			for (VkGpuBuffer &b : fr.fxChunks)
+				b.Destroy(*ctx);
+			fr.fxChunks.clear();
 			fr.activeChunk = 0;
 
 			for (VkDescriptorPool p : fr.texPools) {
@@ -263,6 +269,8 @@ bool VkMeshRenderer::EnsurePipelines()
 		: VkCreateShaderModuleFromBytes(dev, g_MeshBasicFragSpv, sizeof(g_MeshBasicFragSpv));
 	VkShaderModule bbVs   = VkCreateShaderModuleFromBytes(dev, g_BillboardVertSpv, sizeof(g_BillboardVertSpv));
 	VkShaderModule bbFs   = VkCreateShaderModuleFromBytes(dev, g_BillboardFragSpv, sizeof(g_BillboardFragSpv));
+	VkShaderModule fxVs   = VkCreateShaderModuleFromBytes(dev, g_FxVertSpv, sizeof(g_FxVertSpv));
+	VkShaderModule fxFs   = VkCreateShaderModuleFromBytes(dev, g_FxFragSpv, sizeof(g_FxFragSpv));
 	if (meshVs == VK_NULL_HANDLE || meshFs == VK_NULL_HANDLE ||
 	    bbVs == VK_NULL_HANDLE || bbFs == VK_NULL_HANDLE)
 	{
@@ -283,7 +291,9 @@ bool VkMeshRenderer::EnsurePipelines()
 		bool depthTest,
 		bool depthWrite,
 		VkBlendFactor dstColorBlend,
-		VkPipeline &outPipe) -> bool
+		VkPipeline &outPipe,
+		uint32_t stride = sizeof(VkNMVERTEX),
+		VkCullModeFlags cull = VK_CULL_MODE_BACK_BIT) -> bool
 	{
 		VkPipelineShaderStageCreateInfo stages[2]{};
 		stages[0].sType  = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
@@ -297,7 +307,7 @@ bool VkMeshRenderer::EnsurePipelines()
 
 		VkVertexInputBindingDescription binding{};
 		binding.binding   = 0;
-		binding.stride    = sizeof(VkNMVERTEX);
+		binding.stride    = stride;
 		binding.inputRate = VK_VERTEX_INPUT_RATE_VERTEX;
 
 		VkPipelineVertexInputStateCreateInfo vi{};
@@ -319,7 +329,7 @@ bool VkMeshRenderer::EnsurePipelines()
 		VkPipelineRasterizationStateCreateInfo rs{};
 		rs.sType       = VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO;
 		rs.polygonMode = VK_POLYGON_MODE_FILL;
-		rs.cullMode    = VK_CULL_MODE_BACK_BIT;
+		rs.cullMode    = cull;
 		rs.frontFace   = VK_FRONT_FACE_CLOCKWISE;
 		rs.lineWidth   = 1.0f;
 
@@ -392,7 +402,15 @@ bool VkMeshRenderer::EnsurePipelines()
 		{ 1, 0, VK_FORMAT_R32G32_SFLOAT,    offsetof(VkNMVERTEX, tu) }
 	};
 
-	const bool ok =
+	const VkVertexInputAttributeDescription fxAttrs[3] = {
+		{ 0, 0, VK_FORMAT_R32G32B32_SFLOAT,    offsetof(VkFxVertex, x) },
+		{ 1, 0, VK_FORMAT_R32G32_SFLOAT,       offsetof(VkFxVertex, u) },
+		{ 2, 0, VK_FORMAT_R32G32B32A32_SFLOAT, offsetof(VkFxVertex, r) }
+	};
+
+	const bool ok = fxVs != VK_NULL_HANDLE && fxFs != VK_NULL_HANDLE &&
+		buildPipe(fxVs, fxFs, billboardPipeLayout, 3, fxAttrs, true, false, VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA, pipeFxAlpha, sizeof(VkFxVertex), VK_CULL_MODE_NONE) &&
+		buildPipe(fxVs, fxFs, billboardPipeLayout, 3, fxAttrs, true, false, VK_BLEND_FACTOR_ONE,                 pipeFxAdd,   sizeof(VkFxVertex), VK_CULL_MODE_NONE) &&
 		buildPipe(meshVs, meshFs, meshPipeLayout, 4, meshAttrs, true,  true,  VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA, pipeOpaque) &&
 		buildPipe(meshVs, meshFs, meshPipeLayout, 4, meshAttrs, true,  false, VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA, pipeTranslucent) &&
 		buildPipe(meshVs, meshFs, meshPipeLayout, 4, meshAttrs, true,  false, VK_BLEND_FACTOR_ONE,                 pipeAdditive) &&
@@ -402,6 +420,8 @@ bool VkMeshRenderer::EnsurePipelines()
 	vkDestroyShaderModule(dev, meshVs, nullptr);
 	vkDestroyShaderModule(dev, meshFs, nullptr);
 	vkDestroyShaderModule(dev, bbVs, nullptr);
+	if (fxVs != VK_NULL_HANDLE) vkDestroyShaderModule(dev, fxVs, nullptr);
+	if (fxFs != VK_NULL_HANDLE) vkDestroyShaderModule(dev, fxFs, nullptr);
 	vkDestroyShaderModule(dev, bbFs, nullptr);
 
 	if (!ok) {
@@ -432,6 +452,8 @@ void VkMeshRenderer::DestroyPipelines()
 	killPipe(pipeAdditive);
 	killPipe(pipeHud);
 	killPipe(pipeBillboard);
+	killPipe(pipeFxAlpha);
+	killPipe(pipeFxAdd);
 }
 
 void VkMeshRenderer::BeginFrame(uint32_t frameIdx)
@@ -453,6 +475,8 @@ void VkMeshRenderer::BeginFrame(uint32_t frameIdx)
 	}
 	fr.activeTexPool = 0;
 	fr.texCache.clear();
+	fr.fxChunk = 0;
+	fr.fxUsed = 0;
 }
 
 bool VkMeshRenderer::AddUboChunk(uint32_t frameIdx, uint32_t slotCapacity)
@@ -690,5 +714,78 @@ bool VkMeshRenderer::DrawBillboard(
 	vkCmdBindVertexBuffers(cmd, 0, 1, &vb.buffer, &offset);
 	vkCmdBindIndexBuffer(cmd, ib.buffer, 0, VK_INDEX_TYPE_UINT16);
 	vkCmdDrawIndexed(cmd, idxCount, 1, 0, 0, 0);
+	return true;
+}
+
+bool VkMeshRenderer::DrawQuads(
+	VkCommandBuffer cmd,
+	uint32_t frameIdx,
+	bool additive,
+	VkImageView texView,
+	const oapi::FMATRIX4 &mViewProj,
+	const VkFxVertex *vtx,
+	uint32_t nQuads)
+{
+	const VkPipeline pipe = additive ? pipeFxAdd : pipeFxAlpha;
+	if (cmd == VK_NULL_HANDLE || pipe == VK_NULL_HANDLE || !vtx || nQuads == 0 ||
+	    frameIdx >= VkSwapchain::kMaxFramesInFlight)
+	{
+		return false;
+	}
+
+	// One index buffer serves every draw: quad n uses vertices 4n..4n+3
+	if (fxIndices.buffer == VK_NULL_HANDLE) {
+		std::vector<uint16_t> idx(size_t(kFxQuadsPerChunk) * 6);
+		for (uint32_t q = 0; q < kFxQuadsPerChunk; ++q) {
+			const uint16_t o = uint16_t(q * 4);
+			uint16_t *p = &idx[size_t(q) * 6];
+			p[0] = o; p[1] = uint16_t(o + 1); p[2] = uint16_t(o + 2);
+			p[3] = o; p[4] = uint16_t(o + 2); p[5] = uint16_t(o + 3);
+		}
+		if (!fxIndices.UploadDynamic(*ctx, idx.data(), idx.size() * sizeof(uint16_t), VK_BUFFER_USAGE_INDEX_BUFFER_BIT))
+			return false;
+	}
+
+	VkDescriptorSet texSet = GetOrCreateTexDescriptorSet(frameIdx, texView, true);
+	if (texSet == VK_NULL_HANDLE)
+		return false;
+
+	vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipe);
+	vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, billboardPipeLayout, 0, 1, &texSet, 0, nullptr);
+	BillboardPC pc{};
+	pc.mWVP   = mViewProj;
+	pc.vColor = oapi::FVECTOR4(1.0f, 1.0f, 1.0f, 1.0f);
+	vkCmdPushConstants(cmd, billboardPipeLayout,
+		VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(BillboardPC), &pc);
+	vkCmdBindIndexBuffer(cmd, fxIndices.buffer, 0, VK_INDEX_TYPE_UINT16);
+
+	FrameResources &fr = frames[frameIdx];
+	const VkDeviceSize chunkBytes = VkDeviceSize(kFxQuadsPerChunk) * 4 * sizeof(VkFxVertex);
+	while (nQuads > 0) {
+		if (fr.fxUsed >= kFxQuadsPerChunk) {
+			++fr.fxChunk;
+			fr.fxUsed = 0;
+		}
+		if (fr.fxChunk >= fr.fxChunks.size()) {
+			fr.fxChunks.emplace_back();
+			if (!fr.fxChunks.back().UploadDynamic(*ctx, nullptr, chunkBytes, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT)) {
+				fr.fxChunks.pop_back();
+				return false;
+			}
+		}
+		VkGpuBuffer &vb = fr.fxChunks[fr.fxChunk];
+		const uint32_t n = std::min(nQuads, kFxQuadsPerChunk - fr.fxUsed);
+		const VkDeviceSize offset = VkDeviceSize(fr.fxUsed) * 4 * sizeof(VkFxVertex);
+		const size_t bytes = size_t(n) * 4 * sizeof(VkFxVertex);
+		std::memcpy(static_cast<uint8_t *>(vb.mapped) + offset, vtx, bytes);
+		vmaFlushAllocation(ctx->Allocator(), vb.alloc, offset, bytes);
+
+		vkCmdBindVertexBuffers(cmd, 0, 1, &vb.buffer, &offset);
+		vkCmdDrawIndexed(cmd, n * 6, 1, 0, 0, 0);
+
+		fr.fxUsed += n;
+		vtx += size_t(n) * 4;
+		nQuads -= n;
+	}
 	return true;
 }

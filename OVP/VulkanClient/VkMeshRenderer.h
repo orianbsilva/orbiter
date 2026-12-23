@@ -56,6 +56,13 @@ static_assert(sizeof(VkMeshDrawUBO) == 288, "VkMeshDrawUBO must match std140 lay
  */
 class VkRayScene;
 
+/// Vertex of an effect quad: position relative to the camera, texture coordinate, colour.
+struct VkFxVertex {
+	float x, y, z;
+	float u, v;
+	float r, g, b, a;
+};
+
 class VkMeshRenderer {
 public:
 	VkMeshRenderer() = default;
@@ -101,6 +108,20 @@ public:
 		const VkGpuBuffer &ib,
 		uint32_t idxCount);
 
+	/**
+	 * \brief Draw textured, coloured quads (engine flames, particles). Each quad is four
+	 * vertices going round its outline, already in camera-relative world coordinates.
+	 * Depth-tested, never written to depth. \a additive adds light instead of covering.
+	 */
+	bool DrawQuads(
+		VkCommandBuffer cmd,
+		uint32_t frameIdx,
+		bool additive,
+		VkImageView texView,
+		const oapi::FMATRIX4 &mViewProj,
+		const VkFxVertex *vtx,
+		uint32_t nQuads);
+
 private:
 	struct TexKey {
 		uint64_t viewHandle = 0;
@@ -133,6 +154,9 @@ private:
 		std::vector<VkDescriptorPool> texPools;
 		uint32_t activeTexPool = 0;
 		std::unordered_map<TexKey, VkDescriptorSet, TexKeyHash> texCache;
+		std::vector<VkGpuBuffer> fxChunks; ///< effect quad vertices, kFxVertsPerChunk each
+		uint32_t fxChunk = 0;
+		uint32_t fxUsed = 0;
 	};
 
 	bool CreateSamplersAndLayouts();
@@ -150,6 +174,7 @@ private:
 
 	static constexpr uint32_t kInitialUboSlotsPerChunk = 2048;
 	static constexpr uint32_t kTexSetsPerPool = 1024;
+	static constexpr uint32_t kFxQuadsPerChunk = 16384; // 4 vertices each: the most 16-bit indices reach
 
 	oapi::VulkanClient *client = nullptr;
 	VkContext *ctx = nullptr;
@@ -172,6 +197,9 @@ private:
 	VkPipeline pipeAdditive = VK_NULL_HANDLE;
 	VkPipeline pipeHud = VK_NULL_HANDLE;
 	VkPipeline pipeBillboard = VK_NULL_HANDLE;
+	VkPipeline pipeFxAlpha = VK_NULL_HANDLE;
+	VkPipeline pipeFxAdd = VK_NULL_HANDLE;
+	VkGpuBuffer fxIndices;
 
 	VkFormat cachedColorFmt = VK_FORMAT_UNDEFINED;
 	VkFormat cachedDepthFmt = VK_FORMAT_UNDEFINED;

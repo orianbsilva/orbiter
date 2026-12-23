@@ -22,6 +22,7 @@
 #include "VkMesh.h"
 #include "VkMeshMgr.h"
 #include "VkScene.h"
+#include "VkParticle.h"
 #include "VkVObject.h"
 #include "VkLog.h"
 #include "imgui.h"
@@ -183,7 +184,8 @@ VulkanClient::~VulkanClient()
 	blitter.reset();
 	swapchain.reset();
 	ctx.reset();
-	stubParticleStreams.clear();
+	particleStreams.clear();
+	VkParticleStream::GlobalExit(nullptr); // its texture went with the other surfaces
 	DestroyAllDrawingTools();
 	VkFontCache::Clear();
 	vtab.reset();
@@ -705,7 +707,8 @@ void VulkanClient::clbkCloseSession(bool fastclose)
 	if (meshMgr)
 		meshMgr->DeleteAll();
 	DestroyAllBuffers();
-	stubParticleStreams.clear();
+	particleStreams.clear();
+	VkParticleStream::GlobalExit(nullptr); // its texture went with the other surfaces
 	deferBufferRetire = (ctx && ctx->IsValid());
 }
 
@@ -2039,33 +2042,28 @@ void VulkanClient::clbkReleaseBrush(Brush *brush) const
 
 ParticleStream *VulkanClient::clbkCreateParticleStream(PARTICLESTREAMSPEC *pss)
 {
-	// STUB (Phase 4): Particle stream placeholder
-	auto ps = std::make_unique<ParticleStream>(this, pss);
-	ParticleStream *raw = ps.get();
-	stubParticleStreams.push_back(std::move(ps));
-	return raw;
+	VkParticleStream::GlobalInit(this);
+	particleStreams.push_back(std::make_unique<VkParticleStream>(this, pss));
+	return particleStreams.back().get();
 }
 
 ParticleStream *VulkanClient::clbkCreateExhaustStream(PARTICLESTREAMSPEC *pss, OBJHANDLE hVessel, const double *lvl, const VECTOR3 *ref, const VECTOR3 *dir)
 {
-	// STUB (Phase 4): Exhaust stream placeholder
-	ParticleStream *ps = clbkCreateParticleStream(pss);
-	ps->Attach(hVessel, ref, dir, lvl);
-	return ps;
+	VkParticleStream::GlobalInit(this);
+	particleStreams.push_back(std::make_unique<VkExhaustStream>(this, hVessel, lvl, ref, dir, pss));
+	return particleStreams.back().get();
 }
 
 ParticleStream *VulkanClient::clbkCreateExhaustStream(PARTICLESTREAMSPEC *pss, OBJHANDLE hVessel, const double *lvl, const VECTOR3 &ref, const VECTOR3 &dir)
 {
-	// STUB (Phase 4): Exhaust stream placeholder
-	ParticleStream *ps = clbkCreateParticleStream(pss);
-	ps->Attach(hVessel, ref, dir, lvl);
-	return ps;
+	VkParticleStream::GlobalInit(this);
+	particleStreams.push_back(std::make_unique<VkExhaustStream>(this, hVessel, lvl, ref, dir, pss));
+	return particleStreams.back().get();
 }
 
 ParticleStream *VulkanClient::clbkCreateReentryStream(PARTICLESTREAMSPEC *pss, OBJHANDLE hVessel)
 {
-	// STUB (Phase 4): Reentry stream placeholder
-	ParticleStream *ps = clbkCreateParticleStream(pss);
-	ps->Attach(hVessel, _V(0, 0, 0), _V(0, 0, 1), nullptr);
-	return ps;
+	VkParticleStream::GlobalInit(this);
+	particleStreams.push_back(std::make_unique<VkReentryStream>(this, hVessel, pss));
+	return particleStreams.back().get();
 }

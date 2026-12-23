@@ -50,6 +50,9 @@ public:
 	bool RenderStage(VkCommandBuffer cmd, bool internalPass, bool translucentStage);
 
 	VESSEL *GetInterface() const { return vessel; }
+	/// Engine flames: the textured plume each active exhaust definition asks for.
+	void RenderExhaust(VkCommandBuffer cmd);
+	void PrepareExhaust(VkCommandBuffer cmd);
 
 private:
 	struct MeshRec {

@@ -769,6 +769,9 @@ void VkVVessel::PrepareRender(VkCommandBuffer cmd, uint32_t frameIdx, bool inter
 	if (bVC && internalPass)
 		BindVCScreenIds();
 
+	if (!internalPass)
+		PrepareExhaust(cmd);
+
 	for (MeshRec &rec : meshlist) {
 		if (!ShouldRenderMesh(rec, bCockpit, bVC, internalPass))
 			continue;
@@ -954,4 +957,110 @@ bool VkVVessel::RenderVC(VkCommandBuffer cmd)
 	const bool op = RenderStage(cmd, true, false);
 	const bool tr = RenderStage(cmd, true, true);
 	return op || tr;
+}
+
+// ==============================================================
+// Engine flames
+// ==============================================================
+static VkSurfNative *g_defExhaustTex = nullptr;
+static oapi::VulkanClient *g_defExhaustOwner = nullptr;
+
+void VkVVessel::RenderExhaust(VkCommandBuffer cmd)
+{
+	if (!active || !vessel || cmd == VK_NULL_HANDLE || !scn)
+		return;
+	const DWORD nexhaust = vessel->GetExhaustCount();
+	if (!nexhaust)
+		return;
+	oapi::VulkanClient *gc = scn->GetClient();
+	VkMeshRenderer *renderer = scn->GetMeshRenderer();
+	if (!gc || !renderer)
+		return;
+	const uint32_t frameIdx = gc->GetSwapchain() ? gc->GetSwapchain()->CurrentFrameIndex() : 0u;
+
+	MATRIX3 R;
+	vessel->GetRotationMatrix(R);
+	const VECTOR3 cdir = tmul(R, cpos); // camera -> vessel, in the vessel frame
+
+	auto toWorld = [this](const VECTOR3 &p, VkFxVertex &v) {
+		const float x = float(p.x), y = float(p.y), z = float(p.z);
+		v.x = x * mWorld.m11 + y * mWorld.m21 + z * mWorld.m31 + mWorld.m41;
+		v.y = x * mWorld.m12 + y * mWorld.m22 + z * mWorld.m32 + mWorld.m42;
+		v.z = x * mWorld.m13 + y * mWorld.m23 + z * mWorld.m33 + mWorld.m43;
+	};
+
+	for (DWORD i = 0; i < nexhaust; ++i) {
+		const double lvl = vessel->GetExhaustLevel(i);
+		if (lvl <= 0.0)
+			continue;
+		EXHAUSTSPEC es;
+		if (!vessel->GetExhaustSpec(i, &es) || !es.lpos || !es.ldir)
+			continue;
+
+		VkSurfNative *tex = reinterpret_cast<VkSurfNative *>(es.tex);
+		if (!tex)
+			tex = (g_defExhaustOwner == gc) ? g_defExhaustTex : nullptr;
+		if (!tex || !gc->IsValidSurface(tex) || tex->GetImageView() == VK_NULL_HANDLE)
+			continue;
+
+		double alpha = lvl;
+		if (es.modulate)
+			alpha *= (1.0 - es.modulate) + double(rand()) * es.modulate / double(RAND_MAX);
+
+		const VECTOR3 edir = -(*es.ldir);
+		const VECTOR3 ref = (*es.lpos) - (*es.ldir) * es.lofs;
+		VECTOR3 sdir = crossp(cdir, edir);
+		if (length(sdir) < 1e-9)
+			sdir = crossp(_V(0, 1, 0), edir);
+		normalise(sdir);
+		VECTOR3 tdir = crossp(cdir, sdir);
+		normalise(tdir);
+
+		// Plume seen from the side, and the flare seen down the nozzle
+		const double flarescale = 7.0;
+		const VECTOR3 s = sdir * es.wsize, e = edir * es.lsize;
+		const VECTOR3 sf = s * flarescale, tf = tdir * (es.wsize * flarescale);
+		const VECTOR3 corner[8] = {
+			ref + s, ref + s + e, ref - s + e, ref - s,
+			ref - sf + tf, ref + sf + tf, ref + sf - tf, ref - sf - tf
+		};
+		static const float uv[8][2] = {
+			{ 0.24f, 0.0f }, { 0.24f, 1.0f }, { 0.01f, 1.0f }, { 0.01f, 0.0f },
+			{ 0.50390625f, 0.00390625f }, { 0.99609375f, 0.00390625f },
+			{ 0.99609375f, 0.49609375f }, { 0.50390625f, 0.49609375f }
+		};
+		VkFxVertex v[8];
+		for (int k = 0; k < 8; ++k) {
+			toWorld(corner[k], v[k]);
+			v[k].u = uv[k][0]; v[k].v = uv[k][1];
+			v[k].r = v[k].g = v[k].b = 1.0f;
+			v[k].a = float(alpha);
+		}
+		renderer->DrawQuads(cmd, frameIdx, true, tex->GetImageView(), *scn->GetProjectionViewMatrix(), v, 2);
+	}
+}
+
+// Called from PrepareRender: load the default flame texture and make textures readable
+void VkVVessel::PrepareExhaust(VkCommandBuffer cmd)
+{
+	if (!vessel || !scn)
+		return;
+	const DWORD nexhaust = vessel->GetExhaustCount();
+	if (!nexhaust)
+		return;
+	oapi::VulkanClient *gc = scn->GetClient();
+	if (g_defExhaustOwner != gc || !gc->IsValidSurface(g_defExhaustTex)) {
+		g_defExhaustTex = reinterpret_cast<VkSurfNative *>(gc->clbkLoadTexture("Exhaust.dds", 0));
+		g_defExhaustOwner = gc;
+	}
+	if (g_defExhaustTex && g_defExhaustTex->GetImageView() != VK_NULL_HANDLE)
+		g_defExhaustTex->TransitionToShaderRead(cmd);
+	for (DWORD i = 0; i < nexhaust; ++i) {
+		EXHAUSTSPEC es;
+		if (!vessel->GetExhaustSpec(i, &es) || !es.tex)
+			continue;
+		VkSurfNative *tex = reinterpret_cast<VkSurfNative *>(es.tex);
+		if (gc->IsValidSurface(tex) && tex->GetImageView() != VK_NULL_HANDLE)
+			tex->TransitionToShaderRead(cmd);
+	}
 }

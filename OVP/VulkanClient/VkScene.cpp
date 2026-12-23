@@ -9,6 +9,7 @@
 #include "VkCelSphere.h"
 #include "VkMeshRenderer.h"
 #include "VkRayScene.h"
+#include "VkParticle.h"
 #include "VkContext.h"
 #include "VkPlanetRenderer.h"
 #include "VkVPlanet.h"
@@ -448,6 +449,16 @@ void VkScene::RenderMainScene(VkSwapchain &swapchain)
 
 	UpdateCamVis();
 
+	// Particle streams: drop the ones whose source is gone and that have faded out
+	auto &streams = gc->ParticleStreams();
+	for (size_t i = 0; i < streams.size();) {
+		if (streams[i]->Expired()) {
+			streams.erase(streams.begin() + i);
+		} else {
+			streams[i++]->Update();
+		}
+	}
+
 	const VkCommandBuffer cmd = swapchain.CurrentCommandBuffer();
 	const uint32_t frameIdx = swapchain.CurrentFrameIndex();
 	const bool canRecord = swapchain.IsFrameRecording() && cmd != VK_NULL_HANDLE;
@@ -472,6 +483,9 @@ void VkScene::RenderMainScene(VkSwapchain &swapchain)
 			if (vo)
 				vo->PrepareRender(cmd, frameIdx, false);
 		}
+
+		for (auto &ps : streams)
+			ps->PrepareRender(cmd);
 
 		// Visuals registered their shadow casters above; shaders trace against them from here on
 		if (rayScene)
@@ -528,6 +542,14 @@ void VkScene::RenderMainScene(VkSwapchain &swapchain)
 		for (VkVObject *vo : RenderList) {
 			if (auto *vessel = dynamic_cast<VkVVessel *>(vo))
 				vessel->RenderStage(cmd, false, true);
+		}
+
+		// Smoke and trails first, engine flames over them
+		for (auto &ps : streams)
+			ps->Render(cmd, frameIdx, *this);
+		for (VkVObject *vo : RenderList) {
+			if (auto *vessel = dynamic_cast<VkVVessel *>(vo))
+				vessel->RenderExhaust(cmd);
 		}
 
 		swapchain.EndScenePass();
