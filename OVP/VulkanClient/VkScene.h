@@ -58,6 +58,22 @@ struct VkEnvLight {
  * \brief Represents a 3D world view with camera frustum stack, visual lifecycle,
  * and per-frame scene rendering coordination.
  */
+/// Scattering properties of an atmosphere, as the shaders in Atmosphere.glsl take them
+struct VkAtmoParams {
+	bool valid = false;
+	float planetRad = 0.0f;  ///< [m]
+	float height = 0.0f;     ///< top of the atmosphere above planetRad [m]
+	float betaR[3] = {};     ///< Rayleigh scattering at the surface [1/m]
+	float hR = 0.0f;         ///< Rayleigh scale height [m]
+	float betaM = 0.0f;      ///< Mie scattering at the surface [1/m]
+	float hM = 0.0f;         ///< Mie scale height [m]
+	float g = 0.0f;          ///< Mie asymmetry
+	float ozone = 0.0f;      ///< strength of the ozone layer (1 = Earth)
+	float sunE = 3.14159265f; ///< solar irradiance: a white surface facing the sun reflects radiance 1
+};
+
+class VkSky;
+
 class VkScene {
 public:
 	struct VOBJREC {
@@ -186,6 +202,8 @@ public:
 	const VkSun *GetSunLight() const { return &sunLight; }
 	/// Environment light at global position \a gpos (zero in deep space).
 	VkEnvLight ComputeEnvLight(const VECTOR3 &gpos) const;
+	/// Scattering properties of a body's atmosphere. valid is false if it has none.
+	VkAtmoParams ComputeAtmoParams(OBJHANDLE hPlanet) const;
 	VECTOR3 GetSkyColour() const { return sky_color; }
 	DWORD GetViewW() const { return viewW; }
 	DWORD GetViewH() const { return viewH; }
@@ -225,6 +243,7 @@ private:
 	double bglvl = 0.0;
 	DWORD bg_rgba = 0xFF000000;
 	std::unique_ptr<VkCelSphere> celSphere;
+	std::unique_ptr<VkSky> sky;
 	std::unique_ptr<VkRayScene> rayScene; ///< null when the device has no ray queries
 	std::unique_ptr<VkMeshRenderer> meshRenderer;
 	std::unique_ptr<VkPlanetRenderer> planetRenderer;

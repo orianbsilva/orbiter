@@ -166,7 +166,7 @@ private:
 	VkFormat hdrFormat = VK_FORMAT_R16G16B16A16_SFLOAT;
 	VkImageLayout hdrLayout = VK_IMAGE_LAYOUT_UNDEFINED;
 	bool hdrPending = false;
-	float exposure = 1.0f;
+	float exposure = 1.3f;
 	VkSampler tmSampler = VK_NULL_HANDLE;
 	VkDescriptorSetLayout tmSetLayout = VK_NULL_HANDLE;
 	VkDescriptorPool tmPool = VK_NULL_HANDLE;

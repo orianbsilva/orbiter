@@ -9,6 +9,7 @@
 #include "VkCelSphere.h"
 #include "VkMeshRenderer.h"
 #include "VkRayScene.h"
+#include "VkSky.h"
 #include "VkParticle.h"
 #include "VkContext.h"
 #include "VkPlanetRenderer.h"
@@ -19,6 +20,7 @@
 #include "VkLog.h"
 #include <algorithm>
 #include <cmath>
+#include <cstring>
 #include <limits>
 
 VkScene::VkScene(oapi::VulkanClient *client, DWORD w, DWORD h)
@@ -43,6 +45,7 @@ VkScene::~VkScene()
 	planetRenderer.reset();
 	meshRenderer.reset();
 	rayScene.reset();
+	sky.reset();
 	celSphere.reset();
 }
 
@@ -97,6 +100,9 @@ void VkScene::Initialise()
 			}
 
 			meshRenderer = std::make_unique<VkMeshRenderer>();
+			sky = std::make_unique<VkSky>();
+			if (VkContext *skyctx = gc->GetContext(); !skyctx || !sky->Init(*skyctx, *swap))
+				sky.reset();
 			if (!meshRenderer->Init(*gc, *swap, rayScene.get())) {
 				VkLogWarn("VkScene: VkMeshRenderer initialisation failed");
 				meshRenderer.reset();
@@ -492,8 +498,32 @@ void VkScene::RenderMainScene(VkSwapchain &swapchain)
 			rayScene->Build(cmd, frameIdx);
 	}
 
+	// With a sky pass the background starts black and the atmosphere adds its light to it
+	VkSkyPC skyPC{};
+	bool bSky = false;
+	if (sky && Camera.hObj_proxy && hSun) {
+		const VkAtmoParams ap = ComputeAtmoParams(Camera.hObj_proxy);
+		if (ap.valid) {
+			VECTOR3 ppos, spos;
+			oapiGetGlobalPos(Camera.hObj_proxy, &ppos);
+			oapiGetGlobalPos(hSun, &spos);
+			const VECTOR3 dp = Camera.pos - ppos;
+			const double r = length(dp);
+			const VECTOR3 up = dp / std::max(r, 1.0);
+			const VECTOR3 sd = unit(spos - ppos);
+			const float tanap = float(GetTanAp());
+			skyPC.vRight = oapi::FVECTOR4(Camera.x.x * tanap * Camera.aspect, Camera.x.y * tanap * Camera.aspect, Camera.x.z * tanap * Camera.aspect, ap.planetRad);
+			skyPC.vUp    = oapi::FVECTOR4(Camera.y.x * tanap, Camera.y.y * tanap, Camera.y.z * tanap, ap.height);
+			skyPC.vFwd   = oapi::FVECTOR4(Camera.z.x, Camera.z.y, Camera.z.z, ap.hR);
+			skyPC.camUp  = oapi::FVECTOR4(float(up.x), float(up.y), float(up.z), float(r - ap.planetRad));
+			skyPC.sunDir = oapi::FVECTOR4(float(sd.x), float(sd.y), float(sd.z), ap.sunE);
+			skyPC.betaR  = oapi::FVECTOR4(ap.betaR[0], ap.betaR[1], ap.betaR[2], ap.betaM);
+			skyPC.misc   = oapi::FVECTOR4(ap.hM, ap.g, ap.ozone, 0.0f);
+			bSky = true;
+		}
+	}
 	const VkClearColorValue clearCol = {
-		{ float(sky_color.x), float(sky_color.y), float(sky_color.z), 1.0f }
+		{ bSky ? 0.0f : float(sky_color.x), bSky ? 0.0f : float(sky_color.y), bSky ? 0.0f : float(sky_color.z), 1.0f }
 	};
 
 	double camAGL = Camera.elev;
@@ -504,6 +534,8 @@ void VkScene::RenderMainScene(VkSwapchain &swapchain)
 	if (swapchain.BeginScenePass(true, clearCol, true, 1.0f, true)) {
 		if (celSphere)
 			celSphere->Render(cmd);
+		if (bSky)
+			sky->Render(cmd, skyPC);
 
 		if (bSplitDepth) {
 			const float pNear = std::min(1e3f, std::max(100.0f, float(camAGL * 0.25)));
@@ -907,4 +939,46 @@ VkEnvLight VkScene::ComputeEnvLight(const VECTOR3 &gpos) const
 	const double g = albedo * groundSun * groundCover + 0.25 * skyGain * groundCover;
 	env.ground = oapi::FVECTOR4((float)g, (float)g, (float)(g * 0.95), 0.0f);
 	return env;
+}
+
+VkAtmoParams VkScene::ComputeAtmoParams(OBJHANDLE hPlanet) const
+{
+	VkAtmoParams ap;
+	if (!hPlanet || oapiGetObjectType(hPlanet) != OBJTP_PLANET || !oapiPlanetHasAtmosphere(hPlanet))
+		return ap;
+	const ATMCONST *atmc = oapiGetPlanetAtmConstants(hPlanet);
+	if (!atmc || atmc->rho0 <= 0.0 || atmc->p0 <= 0.0)
+		return ap;
+
+	const double R = oapiGetSize(hPlanet);
+	const double g0 = GGRAV * oapiGetMass(hPlanet) / (R * R);
+	const double H = atmc->p0 / (atmc->rho0 * g0); // scale height of an isothermal atmosphere
+	ap.planetRad = float(R);
+	ap.hR = float(H);
+	ap.height = float(12.0 * H);
+	ap.g = 0.8f;
+
+	char name[64] = "";
+	oapiGetObjectName(hPlanet, name, sizeof(name));
+	if (!strcmp(name, "Earth")) {
+		// Measured values for air at sea level
+		ap.betaR[0] = 5.802e-6f; ap.betaR[1] = 13.558e-6f; ap.betaR[2] = 33.1e-6f;
+		ap.hR = 8000.0f;
+		ap.height = 100e3f;
+		ap.betaM = 3.996e-6f;
+		ap.hM = 1200.0f;
+		ap.ozone = 1.0f;
+	} else {
+		// No measured data here: take the hue from the body's configured sky colour and the
+		// strength from its air density, with a floor so that a thin dusty atmosphere still shows
+		const VECTOR3 c = atmc->color0;
+		const double m = std::max({ c.x, c.y, c.z, 1e-3 });
+		const double beta = std::max(33.1e-6 * atmc->rho0 / 1.225, 0.15 / H);
+		ap.betaR[0] = float(beta * c.x / m); ap.betaR[1] = float(beta * c.y / m); ap.betaR[2] = float(beta * c.z / m);
+		ap.betaM = float(0.12 * beta);
+		ap.hM = float(0.15 * H);
+		ap.ozone = 0.0f;
+	}
+	ap.valid = true;
+	return ap;
 }

@@ -52,8 +52,11 @@ struct VkPlanetDrawUBO {
 	oapi::FVECTOR4 flags1;       ///< x = hasAtmo, y = nightLightScale, z = cloudAlpha, w = trExpo
 	oapi::FVECTOR4 vMSc[3];      ///< xy = micro uv offset, zw = micro uv scale
 	oapi::FVECTOR4 flags2;       ///< x = microMode (0=none, 1=surf, 2=cloud), y = bNormals, z = blendMode, w = cloudMicroMix
+	oapi::FVECTOR4 atmoR;        ///< rgb = Rayleigh scattering [1/m], w = Rayleigh scale height [m]
+	oapi::FVECTOR4 atmoM;        ///< x = Mie scattering [1/m], y = Mie scale height [m], z = Mie asymmetry, w = atmosphere height [m]
+	oapi::FVECTOR4 atmoX;        ///< x = ozone strength, y = solar irradiance
 };
-static_assert(sizeof(VkPlanetDrawUBO) == 320, "VkPlanetDrawUBO must match std140 layout");
+static_assert(sizeof(VkPlanetDrawUBO) == 368, "VkPlanetDrawUBO must match std140 layout");
 
 /**
  * \brief Manages NewPlanetBasic and PlanetRing pipelines, dynamic UBO ring buffers,

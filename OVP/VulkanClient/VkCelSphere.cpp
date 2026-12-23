@@ -851,7 +851,8 @@ void VkCelSphere::Render(VkCommandBuffer cmd)
 	SetSkyColour(scene->GetSkyColour());
 	const double skyBrt = GetSkyBrightness();
 	const VECTOR3 &skyCol = GetSkyColour();
-	const float skyFade = std::max(0.0f, 1.0f - float(skyBrt) * 0.9f);
+	// Stars are far fainter than any daylight sky: they go as soon as the sky has some light
+	const float skyFade = std::max(0.0f, 1.0f - float(skyBrt) * 6.0f);
 
 	// 1. Background skybox image (e.g., Milky Way)
 	if (useBgImage && mgrBkgImage && mgrBkgImage->IsLoaded() && pipeCSphere != VK_NULL_HANDLE) {

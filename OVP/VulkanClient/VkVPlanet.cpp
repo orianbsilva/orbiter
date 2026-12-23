@@ -774,6 +774,12 @@ void VkVPlanet::PrepareRender(VkCommandBuffer cmd, uint32_t frameIdx, bool inter
 	frameUBO.atmoColor = oapi::FVECTOR4(atmoTint.x, atmoTint.y, atmoTint.z, float(atmoVisualAlt));
 	frameUBO.horizonColor = oapi::FVECTOR4(horizonTint.x, horizonTint.y, horizonTint.z, trGamma);
 	frameUBO.flags0 = oapi::FVECTOR4(0.0f, 1.0f, 0.0f, bSpherical ? 1.0f : 0.0f);
+	{
+		const VkAtmoParams ap = scn->ComputeAtmoParams(hObj);
+		frameUBO.atmoR = oapi::FVECTOR4(ap.betaR[0], ap.betaR[1], ap.betaR[2], std::max(ap.hR, 1.0f));
+		frameUBO.atmoM = oapi::FVECTOR4(ap.betaM, std::max(ap.hM, 1.0f), ap.g, ap.height);
+		frameUBO.atmoX = oapi::FVECTOR4(ap.ozone, ap.sunE, 0.0f, 0.0f);
+	}
 	frameUBO.flags1 = oapi::FVECTOR4(bAtm ? 1.0f : 0.0f, nightScale, (cloudmgr || cloudmgr2) ? 1.0f : 0.0f, trExpo);
 	for (int i = 0; i < 3; ++i)
 		frameUBO.vMSc[i] = oapi::FVECTOR4(0.0f, 0.0f, 1.0f, 1.0f);

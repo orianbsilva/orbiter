@@ -1,4 +1,5 @@
 #version 460
+#extension GL_GOOGLE_include_directive : require
 
 layout(set = 0, binding = 0) uniform PlanetDrawUBO {
 	mat4 mViewProj;
@@ -13,6 +14,9 @@ layout(set = 0, binding = 0) uniform PlanetDrawUBO {
 	vec4 flags1;       // x = hasAtmo, y = nightLightScale, z = cloudAlpha, w = trExpo
 	vec4 vMSc[3];      // xy = micro uv offset, zw = micro uv scale
 	vec4 flags2;       // x = microMode (0=none, 1=surface, 2=cloud), y = bNormals, z = blendMode, w = cloudMicroMix
+	vec4 atmoR;        // rgb = Rayleigh scattering [1/m], w = Rayleigh scale height [m]
+	vec4 atmoM;        // x = Mie scattering [1/m], y = Mie scale height [m], z = Mie asymmetry, w = atmosphere height [m]
+	vec4 atmoX;        // x = ozone strength, y = solar irradiance
 } ubo;
 
 layout(set = 1, binding = 0) uniform sampler2D tDiff;
@@ -27,6 +31,8 @@ layout(location = 2) in vec3 inNrmW;
 layout(location = 3) in vec3 inPlGeo;
 
 layout(location = 0) out vec4 outColor;
+
+#include "Atmosphere.glsl"
 
 // Display-referred colour to linear light (the scene target is linear)
 vec3 ToLinear(vec3 c) { return pow(max(c, vec3(0.0)), vec3(2.2)); }
@@ -189,8 +195,13 @@ void main()
 		// Direct sunlight only; what reaches shadowed ground is added below as sky light
 		float fDiff = mix(slopeLit, max(0.0, fDPS) * fShadow, fWater);
 
-		float sunset = smoothstep(0.25, -0.05, fDPS) * smoothstep(-0.15, 0.04, fDPS);
-		vec3 sunTint = ToLinear(mix(ubo.sunColor.rgb, ubo.horizonColor.rgb, sunset * 0.55));
+		// The sun as it reaches this ground: dimmed and reddened by the air on the way
+		Atmo atm = Atmo(ubo.camPos.w, ubo.atmoM.w, ubo.atmoR.rgb, ubo.atmoR.w, ubo.atmoM.x, ubo.atmoM.y, ubo.atmoM.z, ubo.atmoX.x);
+		vec3 camUp = normalize(ubo.camPos.xyz);
+		float camAlt = ubo.toSun.w;
+		vec3 odSun;
+		AtmoSunDepth(atm, camUp * (atm.R + camAlt) + inPosW + vPlN * 2.0, toSun, odSun);
+		vec3 sunTint = ToLinear(ubo.sunColor.rgb) * exp(-AtmoExtinction(atm, odSun));
 
 		vec3 vH = normalize(vRay + toSun);
 		float ndh = max(0.0, dot(nrmW, vH));
@@ -204,15 +215,11 @@ void main()
 		vec3 cLit = cTex.rgb * (sunTint * fDiff + cSky);
 		cLit += sunTint * spec * 1.15;
 
-		float camAlt = max(0.0, ubo.toSun.w);
-		float visAlt = max(ubo.atmoColor.w, 1000.0);
-		float spaceBlend = clamp(camAlt / visAlt, 0.0, 1.0);
+		// Aerial perspective: the air between eye and ground takes light out and scatters sunlight in
 		float dist = length(inPosW);
-		float airMass = pow(1.0 - fDCN, 2.4);
-		float dstFog = 1.0 - exp(-dist * 3.5e-6 * (1.0 - 0.75 * spaceBlend));
-		float hazeMix = mix(dstFog, airMass * 0.78, spaceBlend);
-		vec3 cHaze = ToLinear(mix(ubo.atmoColor.rgb, ubo.horizonColor.rgb, sunset * 0.5) * sunVis);
-		cLit = mix(cLit, cHaze, clamp(hazeMix, 0.0, 0.82));
+		vec3 airL, airT;
+		AtmoScatter(atm, camUp, camAlt, inPosW / dist, dist, toSun, 8, airL, airT);
+		cLit = cLit * airT + airL * (ubo.atmoX.y * ToLinear(ubo.sunColor.rgb));
 		cLit += cityLights;
 
 		outColor = vec4(max(cLit, vec3(0.0)), 1.0);

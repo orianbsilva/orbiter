@@ -30,5 +30,7 @@ vec3 LinearToSrgb(vec3 c)
 void main()
 {
 	vec3 c = max(texture(uScene, vUV).rgb, vec3(0.0)) * pc.params.x;
-	outColor = vec4(LinearToSrgb(Filmic(c)), 1.0);
+	// A little noise below one display step hides banding in smooth gradients such as the sky
+	float n = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) - 0.5;
+	outColor = vec4(LinearToSrgb(Filmic(c)) + n / 255.0, 1.0);
 }
