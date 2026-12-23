@@ -75,6 +75,10 @@ set(VKCLIENT_SOURCES
   VkCloudMgr2.cpp
   VkCSphereMgr.cpp
   VkCelSphere.cpp
+  VkParticle.cpp
+  VkRayScene.cpp
+  VkSky.cpp
+  VkVBase.cpp
   VideoTab.cpp
   VulkanClient.cpp
   ${vk_bootstrap_SOURCE_DIR}/src/VkBootstrap.cpp
@@ -118,6 +122,10 @@ set(VKCLIENT_HEADERS
   VkCloudMgr2.h
   VkCSphereMgr.h
   VkCelSphere.h
+  VkParticle.h
+  VkRayScene.h
+  VkSky.h
+  VkVBase.h
   VideoTab.h
   VulkanClient.h
 )
@@ -167,6 +175,22 @@ set(VKCLIENT_SHADERS
   Shaders/PlanetRing.frag
   Shaders/PlanetRingVertSpv.h
   Shaders/PlanetRingFragSpv.h
+  Shaders/Atmosphere.glsl
+  Shaders/RayLight.glsl
+  Shaders/Bloom.frag
+  Shaders/BloomFragSpv.h
+  Shaders/Fx.vert
+  Shaders/Fx.frag
+  Shaders/FxVertSpv.h
+  Shaders/FxFragSpv.h
+  Shaders/Sky.frag
+  Shaders/SkyFragSpv.h
+  Shaders/Tonemap.vert
+  Shaders/Tonemap.frag
+  Shaders/TonemapVertSpv.h
+  Shaders/TonemapFragSpv.h
+  Shaders/MeshBasicRTFragSpv.h
+  Shaders/NewPlanetBasicRTFragSpv.h
 )
 
 set(VKCLIENT_API_HEADERS
