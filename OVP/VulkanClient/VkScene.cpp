@@ -63,7 +63,11 @@ void VkScene::Initialise()
 	}
 
 	sunLight.Color = oapi::FVECTOR4(1.0f, 1.0f, 1.0f, 1.0f);
-	sunLight.Ambient = float(ambient) * 0.0039f;
+	// No constant fill light: all illumination comes from a real source (the sun), directly
+	// or after scattering in the sky and bouncing off the ground (ComputeEnvLight).
+	// The "ambient level" setting of Orbiter is therefore not applied.
+	(void)ambient;
+	sunLight.Ambient = 0.0f;
 	sunLight.Transmission = 1.0f;
 	sunLight.Inscatter = 0.0f;
 

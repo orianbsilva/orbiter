@@ -57,7 +57,8 @@ void main()
 		vec3 env = vec3(0.0);
 		if (ubo.upDir.w > 0.5) {
 			float hemi = 0.5 + 0.5 * dot(nrmW, ubo.upDir.xyz);
-			env = mix(ubo.groundLight.rgb, ubo.skyLight.rgb, hemi);
+			// Indirect light is sunlight too: it carries the colour of the sun and vanishes with it
+			env = mix(ubo.groundLight.rgb, ubo.skyLight.rgb, hemi) * cSun;
 		}
 
 		vec3 lit = (ubo.matDiffuse.rgb * (dLN * cSun + env)) +
