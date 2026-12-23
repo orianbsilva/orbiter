@@ -180,8 +180,8 @@ void main()
 	if (ubo.flags1.x > 0.5) {
 		float sunVis = smoothstep(-0.10, 0.16, fDPS);
 		float slopeLit = max(0.0, fDNS) * smoothstep(-0.08, 0.08, fDPS) * fShadow;
-		float landDiff = 0.25 * sunVis + 0.85 * slopeLit;
-		float fDiff = mix(landDiff, max(0.0, fDPS) * (0.25 + 0.75 * fShadow), fWater);
+		// Direct sunlight only; what reaches shadowed ground is added below as sky light
+		float fDiff = mix(slopeLit, max(0.0, fDPS) * fShadow, fWater) * 0.92;
 
 		float sunset = smoothstep(0.25, -0.05, fDPS) * smoothstep(-0.15, 0.04, fDPS);
 		vec3 sunTint = mix(ubo.sunColor.rgb, ubo.horizonColor.rgb, sunset * 0.55);
@@ -192,7 +192,10 @@ void main()
 		float spec = fWater * smoothstep(-0.02, 0.10, fDPS) *
 			(0.28 * pow(ndh, 36.0) + 0.72 * pow(ndh, 128.0)) * fresnel * fShadow;
 
-		vec3 cLit = cTex.rgb * (sunTint * fDiff + ubo.atmoColor.rgb * (0.07 * sunVis) + vec3(ubo.sunColor.w));
+		// Sky light: sunlight scattered by the atmosphere, so it carries the sky's hue,
+		// fades with the sun and is all that lights ground in shadow
+		vec3 cSky = mix(ubo.atmoColor.rgb, vec3(1.0), 0.3) * (0.24 * sunVis) * mix(ubo.sunColor.rgb, ubo.horizonColor.rgb, sunset * 0.3);
+		vec3 cLit = cTex.rgb * (sunTint * fDiff + cSky);
 		cLit += sunTint * spec * 1.15;
 
 		float camAlt = max(0.0, ubo.toSun.w);
@@ -212,7 +215,7 @@ void main()
 		float ndl = max(0.0, fDNS);
 		float lommel = (2.0 * ndl) / max(ndl + fDCN + 0.35, 0.001);
 		float opposition = 1.0 + 0.12 * pow(clamp(-fDRS, 0.0, 1.0), 4.0);
-		vec3 cLit = cTex.rgb * (ubo.sunColor.rgb * clamp(lommel, 0.0, 1.25) * term * opposition * fShadow + vec3(ubo.sunColor.w));
+		vec3 cLit = cTex.rgb * (ubo.sunColor.rgb * clamp(lommel, 0.0, 1.25) * term * opposition * fShadow);
 		outColor = vec4(clamp(cLit, 0.0, 1.0), 1.0);
 	}
 }

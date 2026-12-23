@@ -1053,6 +1053,24 @@ void Camera::Update ()
 				Vector shift ((gpos - planet_proxy->GPos()).unit() * lift);
 				gpos += shift; gspos += shift;
 				GPOS = MakeVECTOR3 (gpos);
+
+				// The camera moved off its orbit around the target: aim it at the target again,
+				// with the local vertical as "up"
+				Vector up ((gpos - planet_proxy->GPos()).unit());
+				Vector z (target->GPos() - gpos);
+				double zlen = z.length();
+				if (zlen > 1e-3) {
+					z /= zlen;
+					Vector x (crossp (up, z));
+					double xlen = x.length();
+					if (xlen > 1e-6) {
+						x /= xlen;
+						Vector y (crossp (z, x));
+						grot.Set (x.x, y.x, z.x,
+						          x.y, y.y, z.y,
+						          x.z, y.z, z.z);
+					}
+				}
 			}
 		}
 	} else { // cockpit mode
