@@ -168,11 +168,31 @@ private:
 	bool hdrPending = false;
 	float exposure = 1.3f;
 	VkSampler tmSampler = VK_NULL_HANDLE;
-	VkDescriptorSetLayout tmSetLayout = VK_NULL_HANDLE;
+	VkDescriptorSetLayout tmSetLayout = VK_NULL_HANDLE;   ///< scene + glare
+	VkDescriptorSetLayout srcSetLayout = VK_NULL_HANDLE;  ///< one source image
 	VkDescriptorPool tmPool = VK_NULL_HANDLE;
 	VkDescriptorSet tmSet = VK_NULL_HANDLE;
 	VkPipelineLayout tmPipeLayout = VK_NULL_HANDLE;
 	VkPipeline tmPipe = VK_NULL_HANDLE;
+
+	// Glare chain: the scene at half size, quarter size, ... blurred back together
+	static constexpr int kBloomLevels = 6;
+	struct BloomLevel {
+		VkImage image = VK_NULL_HANDLE;
+		VkImageView view = VK_NULL_HANDLE;
+		VmaAllocation alloc = VK_NULL_HANDLE;
+		VkExtent2D extent{};
+		VkDescriptorSet set = VK_NULL_HANDLE; ///< samples this level
+	};
+	BloomLevel bloom[kBloomLevels];
+	int bloomCount = 0;
+	VkDescriptorSet hdrSrcSet = VK_NULL_HANDLE; ///< samples the HDR scene
+	VkPipelineLayout bloomPipeLayout = VK_NULL_HANDLE;
+	VkPipeline bloomPipe = VK_NULL_HANDLE;    ///< replaces the target
+	VkPipeline bloomAddPipe = VK_NULL_HANDLE; ///< adds to the target
+	float bloomShare = 0.05f;
+	void UpdateHdrDescriptors();
+	void RenderBloom(VkCommandBuffer cmd);
 
 	VkImage depthImage = VK_NULL_HANDLE;
 	VkImageView depthView = VK_NULL_HANDLE;

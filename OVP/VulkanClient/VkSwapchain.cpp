@@ -10,6 +10,7 @@
 #include "VkLog.h"
 #include "Shaders/TonemapVertSpv.h"
 #include "Shaders/TonemapFragSpv.h"
+#include "Shaders/BloomFragSpv.h"
 #include <cmath>
 #include <algorithm>
 #include <cstring>
@@ -315,19 +316,26 @@ bool VkSwapchain::CreateSceneTarget(uint32_t width, uint32_t height)
 	}
 	hdrLayout = VK_IMAGE_LAYOUT_UNDEFINED;
 	hdrPending = false;
-	if (tmSet != VK_NULL_HANDLE) {
-		VkDescriptorImageInfo ii{};
-		ii.sampler     = tmSampler;
-		ii.imageView   = hdrView;
-		ii.imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-		VkWriteDescriptorSet w{};
-		w.sType           = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-		w.dstSet          = tmSet;
-		w.descriptorCount = 1;
-		w.descriptorType  = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-		w.pImageInfo      = &ii;
-		vkUpdateDescriptorSets(ctx->Device(), 1, &w, 0, nullptr);
+
+	// Glare chain
+	bloomCount = 0;
+	for (int i = 0; i < kBloomLevels; ++i) {
+		const uint32_t w = width >> (i + 1), h = height >> (i + 1);
+		if (w < 8 || h < 8)
+			break;
+		VkImageCreateInfo bci = hci;
+		bci.extent = { w, h, 1 };
+		VkImageViewCreateInfo bvci = ivci;
+		bvci.format = hdrFormat;
+		if (vmaCreateImage(ctx->Allocator(), &bci, &aci, &bloom[i].image, &bloom[i].alloc, nullptr) != VK_SUCCESS)
+			break;
+		bvci.image = bloom[i].image;
+		if (vkCreateImageView(ctx->Device(), &bvci, nullptr, &bloom[i].view) != VK_SUCCESS)
+			break;
+		bloom[i].extent = { w, h };
+		bloomCount = i + 1;
 	}
+	UpdateHdrDescriptors();
 
 	depthFormat = SelectSceneDepthFormat(ctx->PhysicalDevice());
 
@@ -394,6 +402,17 @@ void VkSwapchain::DestroySceneTarget()
 		depthAlloc = VK_NULL_HANDLE;
 	}
 	depthLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+
+	for (BloomLevel &b : bloom) {
+		if (b.view != VK_NULL_HANDLE)
+			vkDestroyImageView(ctx->Device(), b.view, nullptr);
+		if (b.image != VK_NULL_HANDLE && ctx->Allocator() != VK_NULL_HANDLE)
+			vmaDestroyImage(ctx->Allocator(), b.image, b.alloc);
+		b.view = VK_NULL_HANDLE;
+		b.image = VK_NULL_HANDLE;
+		b.alloc = VK_NULL_HANDLE;
+	}
+	bloomCount = 0;
 
 	if (hdrView != VK_NULL_HANDLE) {
 		vkDestroyImageView(ctx->Device(), hdrView, nullptr);
@@ -1328,6 +1347,33 @@ bool VkSwapchain::Present(HWND hWnd)
 // ==============================================================
 // HDR resolve
 // ==============================================================
+void VkSwapchain::UpdateHdrDescriptors()
+{
+	if (tmSet == VK_NULL_HANDLE || hdrView == VK_NULL_HANDLE)
+		return;
+	const VkDevice dev = ctx->Device();
+	auto write = [&](VkDescriptorSet set, uint32_t binding, VkImageView view) {
+		VkDescriptorImageInfo ii{};
+		ii.sampler     = tmSampler;
+		ii.imageView   = view;
+		ii.imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+		VkWriteDescriptorSet w{};
+		w.sType           = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+		w.dstSet          = set;
+		w.dstBinding      = binding;
+		w.descriptorCount = 1;
+		w.descriptorType  = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+		w.pImageInfo      = &ii;
+		vkUpdateDescriptorSets(dev, 1, &w, 0, nullptr);
+	};
+	write(tmSet, 0, hdrView);
+	// Without a glare chain the scene stands in for it, which leaves the picture unchanged
+	write(tmSet, 1, bloomCount > 0 ? bloom[0].view : hdrView);
+	write(hdrSrcSet, 0, hdrView);
+	for (int i = 0; i < bloomCount; ++i)
+		write(bloom[i].set, 0, bloom[i].view);
+}
+
 bool VkSwapchain::EnsureTonemapPipeline()
 {
 	if (tmPipe != VK_NULL_HANDLE)
@@ -1336,59 +1382,63 @@ bool VkSwapchain::EnsureTonemapPipeline()
 
 	VkSamplerCreateInfo sci{};
 	sci.sType        = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO;
-	sci.magFilter    = VK_FILTER_NEAREST;
-	sci.minFilter    = VK_FILTER_NEAREST;
+	sci.magFilter    = VK_FILTER_LINEAR;
+	sci.minFilter    = VK_FILTER_LINEAR;
 	sci.addressModeU = sci.addressModeV = sci.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
 
-	VkDescriptorSetLayoutBinding b{};
-	b.descriptorType  = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-	b.descriptorCount = 1;
-	b.stageFlags      = VK_SHADER_STAGE_FRAGMENT_BIT;
+	VkDescriptorSetLayoutBinding b[2]{};
+	for (uint32_t i = 0; i < 2; ++i) {
+		b[i].binding         = i;
+		b[i].descriptorType  = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+		b[i].descriptorCount = 1;
+		b[i].stageFlags      = VK_SHADER_STAGE_FRAGMENT_BIT;
+	}
 	VkDescriptorSetLayoutCreateInfo lci{};
 	lci.sType        = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
-	lci.bindingCount = 1;
-	lci.pBindings    = &b;
+	lci.bindingCount = 2;
+	lci.pBindings    = b;
+	VkDescriptorSetLayoutCreateInfo lci1 = lci;
+	lci1.bindingCount = 1;
 
-	VkDescriptorPoolSize ps{ VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1 };
+	VkDescriptorPoolSize ps{ VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 3 + kBloomLevels };
 	VkDescriptorPoolCreateInfo pci{};
 	pci.sType         = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
-	pci.maxSets       = 1;
+	pci.maxSets       = 2 + kBloomLevels;
 	pci.poolSizeCount = 1;
 	pci.pPoolSizes    = &ps;
 
 	if (vkCreateSampler(dev, &sci, nullptr, &tmSampler) != VK_SUCCESS ||
 	    vkCreateDescriptorSetLayout(dev, &lci, nullptr, &tmSetLayout) != VK_SUCCESS ||
+	    vkCreateDescriptorSetLayout(dev, &lci1, nullptr, &srcSetLayout) != VK_SUCCESS ||
 	    vkCreateDescriptorPool(dev, &pci, nullptr, &tmPool) != VK_SUCCESS)
 		return false;
 
-	VkDescriptorSetAllocateInfo ai{};
-	ai.sType              = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
-	ai.descriptorPool     = tmPool;
-	ai.descriptorSetCount = 1;
-	ai.pSetLayouts        = &tmSetLayout;
-	if (vkAllocateDescriptorSets(dev, &ai, &tmSet) != VK_SUCCESS)
+	auto allocSet = [&](VkDescriptorSetLayout layout, VkDescriptorSet &out) {
+		VkDescriptorSetAllocateInfo ai{};
+		ai.sType              = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
+		ai.descriptorPool     = tmPool;
+		ai.descriptorSetCount = 1;
+		ai.pSetLayouts        = &layout;
+		return vkAllocateDescriptorSets(dev, &ai, &out) == VK_SUCCESS;
+	};
+	if (!allocSet(tmSetLayout, tmSet) || !allocSet(srcSetLayout, hdrSrcSet))
 		return false;
+	for (BloomLevel &lv : bloom)
+		if (!allocSet(srcSetLayout, lv.set))
+			return false;
+	UpdateHdrDescriptors();
 
-	VkDescriptorImageInfo ii{};
-	ii.sampler     = tmSampler;
-	ii.imageView   = hdrView;
-	ii.imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-	VkWriteDescriptorSet w{};
-	w.sType           = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-	w.dstSet          = tmSet;
-	w.descriptorCount = 1;
-	w.descriptorType  = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-	w.pImageInfo      = &ii;
-	vkUpdateDescriptorSets(dev, 1, &w, 0, nullptr);
-
-	VkPushConstantRange pcr{ VK_SHADER_STAGE_FRAGMENT_BIT, 0, 16 };
-	VkPipelineLayoutCreateInfo plci{};
-	plci.sType                  = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
-	plci.setLayoutCount         = 1;
-	plci.pSetLayouts            = &tmSetLayout;
-	plci.pushConstantRangeCount = 1;
-	plci.pPushConstantRanges    = &pcr;
-	if (vkCreatePipelineLayout(dev, &plci, nullptr, &tmPipeLayout) != VK_SUCCESS)
+	auto makeLayout = [&](VkDescriptorSetLayout set, VkPipelineLayout &out) {
+		VkPushConstantRange pcr{ VK_SHADER_STAGE_FRAGMENT_BIT, 0, 16 };
+		VkPipelineLayoutCreateInfo plci{};
+		plci.sType                  = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
+		plci.setLayoutCount         = 1;
+		plci.pSetLayouts            = &set;
+		plci.pushConstantRangeCount = 1;
+		plci.pPushConstantRanges    = &pcr;
+		return vkCreatePipelineLayout(dev, &plci, nullptr, &out) == VK_SUCCESS;
+	};
+	if (!makeLayout(tmSetLayout, tmPipeLayout) || !makeLayout(srcSetLayout, bloomPipeLayout))
 		return false;
 
 	auto makeModule = [&](const uint32_t *code, size_t bytes) {
@@ -1401,66 +1451,82 @@ bool VkSwapchain::EnsureTonemapPipeline()
 		return m;
 	};
 	VkShaderModule vs = makeModule(g_TonemapVertSpv, sizeof(g_TonemapVertSpv));
-	VkShaderModule fs = makeModule(g_TonemapFragSpv, sizeof(g_TonemapFragSpv));
+	VkShaderModule fsTm = makeModule(g_TonemapFragSpv, sizeof(g_TonemapFragSpv));
+	VkShaderModule fsBl = makeModule(g_BloomFragSpv, sizeof(g_BloomFragSpv));
 
-	VkPipelineShaderStageCreateInfo stages[2]{};
-	stages[0].sType = stages[1].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
-	stages[0].stage = VK_SHADER_STAGE_VERTEX_BIT;   stages[0].module = vs; stages[0].pName = "main";
-	stages[1].stage = VK_SHADER_STAGE_FRAGMENT_BIT; stages[1].module = fs; stages[1].pName = "main";
+	auto makePipe = [&](VkShaderModule fs, VkPipelineLayout layout, VkFormat format, bool additive, VkPipeline &out) {
+		VkPipelineShaderStageCreateInfo stages[2]{};
+		stages[0].sType = stages[1].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
+		stages[0].stage = VK_SHADER_STAGE_VERTEX_BIT;   stages[0].module = vs; stages[0].pName = "main";
+		stages[1].stage = VK_SHADER_STAGE_FRAGMENT_BIT; stages[1].module = fs; stages[1].pName = "main";
 
-	VkPipelineVertexInputStateCreateInfo vi{};
-	vi.sType = VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO;
-	VkPipelineInputAssemblyStateCreateInfo ia{};
-	ia.sType    = VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO;
-	ia.topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
-	VkPipelineViewportStateCreateInfo vp{};
-	vp.sType         = VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO;
-	vp.viewportCount = 1;
-	vp.scissorCount  = 1;
-	VkPipelineRasterizationStateCreateInfo rs{};
-	rs.sType       = VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO;
-	rs.polygonMode = VK_POLYGON_MODE_FILL;
-	rs.cullMode    = VK_CULL_MODE_NONE;
-	rs.lineWidth   = 1.0f;
-	VkPipelineMultisampleStateCreateInfo ms{};
-	ms.sType                = VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO;
-	ms.rasterizationSamples = VK_SAMPLE_COUNT_1_BIT;
-	VkPipelineDepthStencilStateCreateInfo ds{};
-	ds.sType = VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO;
-	VkPipelineColorBlendAttachmentState cba{};
-	cba.colorWriteMask = VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT | VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT;
-	VkPipelineColorBlendStateCreateInfo cb{};
-	cb.sType           = VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO;
-	cb.attachmentCount = 1;
-	cb.pAttachments    = &cba;
-	const VkDynamicState dynStates[2] = { VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR };
-	VkPipelineDynamicStateCreateInfo dyn{};
-	dyn.sType             = VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO;
-	dyn.dynamicStateCount = 2;
-	dyn.pDynamicStates    = dynStates;
-	VkPipelineRenderingCreateInfo rci{};
-	rci.sType                   = VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO;
-	rci.colorAttachmentCount    = 1;
-	rci.pColorAttachmentFormats = &sceneFormat;
+		VkPipelineVertexInputStateCreateInfo vi{};
+		vi.sType = VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO;
+		VkPipelineInputAssemblyStateCreateInfo ia{};
+		ia.sType    = VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO;
+		ia.topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
+		VkPipelineViewportStateCreateInfo vp{};
+		vp.sType         = VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO;
+		vp.viewportCount = 1;
+		vp.scissorCount  = 1;
+		VkPipelineRasterizationStateCreateInfo rs{};
+		rs.sType       = VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO;
+		rs.polygonMode = VK_POLYGON_MODE_FILL;
+		rs.cullMode    = VK_CULL_MODE_NONE;
+		rs.lineWidth   = 1.0f;
+		VkPipelineMultisampleStateCreateInfo ms{};
+		ms.sType                = VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO;
+		ms.rasterizationSamples = VK_SAMPLE_COUNT_1_BIT;
+		VkPipelineDepthStencilStateCreateInfo ds{};
+		ds.sType = VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO;
+		VkPipelineColorBlendAttachmentState cba{};
+		cba.colorWriteMask = VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT | VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT;
+		if (additive) {
+			cba.blendEnable         = VK_TRUE;
+			cba.srcColorBlendFactor = VK_BLEND_FACTOR_ONE;
+			cba.dstColorBlendFactor = VK_BLEND_FACTOR_ONE;
+			cba.colorBlendOp        = VK_BLEND_OP_ADD;
+			cba.srcAlphaBlendFactor = VK_BLEND_FACTOR_ZERO;
+			cba.dstAlphaBlendFactor = VK_BLEND_FACTOR_ONE;
+			cba.alphaBlendOp        = VK_BLEND_OP_ADD;
+		}
+		VkPipelineColorBlendStateCreateInfo cb{};
+		cb.sType           = VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO;
+		cb.attachmentCount = 1;
+		cb.pAttachments    = &cba;
+		const VkDynamicState dynStates[2] = { VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR };
+		VkPipelineDynamicStateCreateInfo dyn{};
+		dyn.sType             = VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO;
+		dyn.dynamicStateCount = 2;
+		dyn.pDynamicStates    = dynStates;
+		VkPipelineRenderingCreateInfo rci{};
+		rci.sType                   = VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO;
+		rci.colorAttachmentCount    = 1;
+		rci.pColorAttachmentFormats = &format;
 
-	VkGraphicsPipelineCreateInfo gp{};
-	gp.sType               = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO;
-	gp.pNext               = &rci;
-	gp.stageCount          = 2;
-	gp.pStages             = stages;
-	gp.pVertexInputState   = &vi;
-	gp.pInputAssemblyState = &ia;
-	gp.pViewportState      = &vp;
-	gp.pRasterizationState = &rs;
-	gp.pMultisampleState   = &ms;
-	gp.pDepthStencilState  = &ds;
-	gp.pColorBlendState    = &cb;
-	gp.pDynamicState       = &dyn;
-	gp.layout              = tmPipeLayout;
-	const bool ok = vs && fs &&
-		vkCreateGraphicsPipelines(dev, VK_NULL_HANDLE, 1, &gp, nullptr, &tmPipe) == VK_SUCCESS;
+		VkGraphicsPipelineCreateInfo gp{};
+		gp.sType               = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO;
+		gp.pNext               = &rci;
+		gp.stageCount          = 2;
+		gp.pStages             = stages;
+		gp.pVertexInputState   = &vi;
+		gp.pInputAssemblyState = &ia;
+		gp.pViewportState      = &vp;
+		gp.pRasterizationState = &rs;
+		gp.pMultisampleState   = &ms;
+		gp.pDepthStencilState  = &ds;
+		gp.pColorBlendState    = &cb;
+		gp.pDynamicState       = &dyn;
+		gp.layout              = layout;
+		return vkCreateGraphicsPipelines(dev, VK_NULL_HANDLE, 1, &gp, nullptr, &out) == VK_SUCCESS;
+	};
+	const bool ok = vs && fsTm && fsBl &&
+		makePipe(fsTm, tmPipeLayout, sceneFormat, false, tmPipe) &&
+		makePipe(fsBl, bloomPipeLayout, hdrFormat, false, bloomPipe) &&
+		makePipe(fsBl, bloomPipeLayout, hdrFormat, true, bloomAddPipe);
 	if (vs) vkDestroyShaderModule(dev, vs, nullptr);
-	if (fs) vkDestroyShaderModule(dev, fs, nullptr);
+	if (fsTm) vkDestroyShaderModule(dev, fsTm, nullptr);
+	if (fsBl) vkDestroyShaderModule(dev, fsBl, nullptr);
 	if (!ok)
 		VkLogErr("Tonemap pipeline creation failed");
 	return ok;
@@ -1471,17 +1537,84 @@ void VkSwapchain::DestroyTonemap()
 	if (!ctx || ctx->Device() == VK_NULL_HANDLE)
 		return;
 	const VkDevice dev = ctx->Device();
-	if (tmPipe != VK_NULL_HANDLE)       vkDestroyPipeline(dev, tmPipe, nullptr);
-	if (tmPipeLayout != VK_NULL_HANDLE) vkDestroyPipelineLayout(dev, tmPipeLayout, nullptr);
-	if (tmPool != VK_NULL_HANDLE)       vkDestroyDescriptorPool(dev, tmPool, nullptr);
-	if (tmSetLayout != VK_NULL_HANDLE)  vkDestroyDescriptorSetLayout(dev, tmSetLayout, nullptr);
-	if (tmSampler != VK_NULL_HANDLE)    vkDestroySampler(dev, tmSampler, nullptr);
-	tmPipe = VK_NULL_HANDLE;
-	tmPipeLayout = VK_NULL_HANDLE;
+	if (tmPipe != VK_NULL_HANDLE)          vkDestroyPipeline(dev, tmPipe, nullptr);
+	if (bloomPipe != VK_NULL_HANDLE)       vkDestroyPipeline(dev, bloomPipe, nullptr);
+	if (bloomAddPipe != VK_NULL_HANDLE)    vkDestroyPipeline(dev, bloomAddPipe, nullptr);
+	if (tmPipeLayout != VK_NULL_HANDLE)    vkDestroyPipelineLayout(dev, tmPipeLayout, nullptr);
+	if (bloomPipeLayout != VK_NULL_HANDLE) vkDestroyPipelineLayout(dev, bloomPipeLayout, nullptr);
+	if (tmPool != VK_NULL_HANDLE)          vkDestroyDescriptorPool(dev, tmPool, nullptr);
+	if (tmSetLayout != VK_NULL_HANDLE)     vkDestroyDescriptorSetLayout(dev, tmSetLayout, nullptr);
+	if (srcSetLayout != VK_NULL_HANDLE)    vkDestroyDescriptorSetLayout(dev, srcSetLayout, nullptr);
+	if (tmSampler != VK_NULL_HANDLE)       vkDestroySampler(dev, tmSampler, nullptr);
+	tmPipe = bloomPipe = bloomAddPipe = VK_NULL_HANDLE;
+	tmPipeLayout = bloomPipeLayout = VK_NULL_HANDLE;
 	tmPool = VK_NULL_HANDLE;
-	tmSet = VK_NULL_HANDLE;
-	tmSetLayout = VK_NULL_HANDLE;
+	tmSet = hdrSrcSet = VK_NULL_HANDLE;
+	for (BloomLevel &lv : bloom)
+		lv.set = VK_NULL_HANDLE;
+	tmSetLayout = srcSetLayout = VK_NULL_HANDLE;
 	tmSampler = VK_NULL_HANDLE;
+}
+
+// Shrink the scene level by level, then add each level back into the one above it.
+// Level 0 ends up holding the scene blurred at every scale at once. hdrImage must be readable.
+void VkSwapchain::RenderBloom(VkCommandBuffer cmd)
+{
+	const VkPipelineStageFlags2 kAtt = VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT;
+	const VkPipelineStageFlags2 kFrag = VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT;
+
+	auto pass = [&](int dst, VkDescriptorSet src, VkExtent2D srcExtent, bool add, bool guard, float gain) {
+		VkRenderingAttachmentInfo att{};
+		att.sType       = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO;
+		att.imageView   = bloom[dst].view;
+		att.imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+		att.loadOp      = add ? VK_ATTACHMENT_LOAD_OP_LOAD : VK_ATTACHMENT_LOAD_OP_DONT_CARE;
+		att.storeOp     = VK_ATTACHMENT_STORE_OP_STORE;
+		VkRenderingInfo ri{};
+		ri.sType                = VK_STRUCTURE_TYPE_RENDERING_INFO;
+		ri.renderArea.extent    = bloom[dst].extent;
+		ri.layerCount           = 1;
+		ri.colorAttachmentCount = 1;
+		ri.pColorAttachments    = &att;
+		vkCmdBeginRendering(cmd, &ri);
+		VkViewport vp{ 0.0f, 0.0f, (float)bloom[dst].extent.width, (float)bloom[dst].extent.height, 0.0f, 1.0f };
+		vkCmdSetViewport(cmd, 0, 1, &vp);
+		VkRect2D scissor{ { 0, 0 }, bloom[dst].extent };
+		vkCmdSetScissor(cmd, 0, 1, &scissor);
+		vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, add ? bloomAddPipe : bloomPipe);
+		vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, bloomPipeLayout, 0, 1, &src, 0, nullptr);
+		const float params[4] = { 1.0f / srcExtent.width, 1.0f / srcExtent.height, guard ? 1.0f : 0.0f, gain };
+		vkCmdPushConstants(cmd, bloomPipeLayout, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(params), params);
+		vkCmdDraw(cmd, 3, 1, 0, 0);
+		vkCmdEndRendering(cmd);
+	};
+	auto toWrite = [&](int i, bool keep) {
+		RecordImageBarrier(cmd, bloom[i].image,
+			keep ? VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL : VK_IMAGE_LAYOUT_UNDEFINED,
+			VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+			keep ? kFrag : VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, keep ? VK_ACCESS_2_SHADER_SAMPLED_READ_BIT : 0,
+			kAtt, VK_ACCESS_2_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT);
+	};
+	auto toRead = [&](int i) {
+		RecordImageBarrier(cmd, bloom[i].image,
+			VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+			kAtt, VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT, kFrag, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
+	};
+
+	for (int i = 0; i < bloomCount; ++i) {
+		toWrite(i, false);
+		if (i == 0)
+			pass(0, hdrSrcSet, sceneExtent, false, true, 1.0f);
+		else
+			pass(i, bloom[i - 1].set, bloom[i - 1].extent, false, false, 1.0f);
+		toRead(i);
+	}
+	// Each level carries the same weight in the end: level i-1 becomes the mean of itself and what is below
+	for (int i = bloomCount - 1; i > 0; --i) {
+		toWrite(i - 1, true);
+		pass(i - 1, bloom[i].set, bloom[i].extent, true, false, 1.0f);
+		toRead(i - 1);
+	}
 }
 
 void VkSwapchain::ResolveHdr()
@@ -1497,6 +1630,9 @@ void VkSwapchain::ResolveHdr()
 		VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT, VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT,
 		VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
 	hdrLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+
+	if (bloomCount > 0)
+		RenderBloom(cmd);
 
 	const bool firstTouch = (sceneLayout == VK_IMAGE_LAYOUT_UNDEFINED);
 	TransitionSceneLayout(
@@ -1529,7 +1665,8 @@ void VkSwapchain::ResolveHdr()
 
 	vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, tmPipe);
 	vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, tmPipeLayout, 0, 1, &tmSet, 0, nullptr);
-	const float params[4] = { exposure, 0.0f, 0.0f, 0.0f };
+	// Level 0 holds the sum of all levels
+	const float params[4] = { exposure, bloomCount > 0 ? bloomShare : 0.0f, float(std::max(bloomCount, 1)), 0.0f };
 	vkCmdPushConstants(cmd, tmPipeLayout, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(params), params);
 	vkCmdDraw(cmd, 3, 1, 0, 0);
 	vkCmdEndRendering(cmd);

@@ -8,9 +8,10 @@
 // ==============================================================
 
 layout(set = 0, binding = 0) uniform sampler2D uScene;
+layout(set = 0, binding = 1) uniform sampler2D uBloom;
 
 layout(push_constant) uniform TonemapPC {
-	vec4 params; // x = exposure
+	vec4 params; // x = exposure, y = share of the light that the lens spreads as glare, z = number of glare levels summed
 } pc;
 
 layout(location = 0) in vec2 vUV;
@@ -29,7 +30,9 @@ vec3 LinearToSrgb(vec3 c)
 
 void main()
 {
-	vec3 c = max(texture(uScene, vUV).rgb, vec3(0.0)) * pc.params.x;
+	vec3 c = max(texture(uScene, vUV).rgb, vec3(0.0));
+	// Glare: a lens scatters a small part of all light across the picture
+	c = mix(c, max(texture(uBloom, vUV).rgb, vec3(0.0)) / pc.params.z, pc.params.y) * pc.params.x;
 	// A little noise below one display step hides banding in smooth gradients such as the sky
 	float n = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) - 0.5;
 	outColor = vec4(LinearToSrgb(Filmic(c)) + n / 255.0, 1.0);
