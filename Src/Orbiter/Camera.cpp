@@ -1041,6 +1041,20 @@ void Camera::Update ()
 				}
 			}
 		}
+
+		// Keep the camera above the terrain (the ground observer has its own altitude handling)
+		if (extmode != CAMERA_GROUNDOBSERVER && planet_proxy && alt_proxy < 1e5) {
+			static const double clearance = 1.0; // [m]
+			double lng, lat, rad;
+			planet_proxy->GlobalToEquatorial (gpos, lng, lat, rad);
+			double alt = rad - planet_proxy->Size();
+			double lift = GroundElevation (planet_proxy, lng, lat, alt) + clearance - alt;
+			if (lift > 0.0) {
+				Vector shift ((gpos - planet_proxy->GPos()).unit() * lift);
+				gpos += shift; gspos += shift;
+				GPOS = MakeVECTOR3 (gpos);
+			}
+		}
 	} else { // cockpit mode
 
 		double vp, vt;

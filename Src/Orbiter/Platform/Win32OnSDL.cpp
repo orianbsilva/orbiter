@@ -263,7 +263,7 @@ HWND CreateWindowExA(DWORD, LPCSTR cls, LPCSTR title, DWORD style, int, int, int
 	auto it = g_classes.find(cls);
 	if (it == g_classes.end()) return nullptr;
 
-	SDL_WindowFlags flags = SDL_WINDOW_VULKAN | SDL_WINDOW_HIDDEN;
+	SDL_WindowFlags flags = SDL_WINDOW_VULKAN | SDL_WINDOW_HIDDEN | SDL_WINDOW_RESIZABLE; // resizable so tiling compositors can dock it
 	bool fullscreen = (style & WS_POPUP) != 0; // Orbiter's "dummy" popup window is resized by the client
 	if (w < 64) w = 1280;
 	if (h < 64) h = 720;
