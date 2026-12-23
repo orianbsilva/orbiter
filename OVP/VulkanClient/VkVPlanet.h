@@ -27,6 +27,8 @@ class VkSurfNative;
  * \brief Visual representation of a planet or moon supporting v2 quadtree and v1 .tex
  * surface/cloud engines, planetary rings, microtextures, and distant billboard fallback.
  */
+class VkVBase;
+
 class VkVPlanet : public VkVObject {
 public:
 	VkVPlanet(OBJHANDLE _hObj, const VkScene *scene);
@@ -93,6 +95,7 @@ private:
 	static VkSurfNative *cloudMicroNorm;
 
 	std::unique_ptr<VkSurfManager2> surfmgr2;
+	std::vector<std::unique_ptr<VkVBase>> vbase; ///< One slot per surface base; empty while out of visual range
 	std::unique_ptr<VkCloudManager2> cloudmgr2;
 	std::unique_ptr<VkSurfManager> surfmgr;
 	std::unique_ptr<VkCloudManager> cloudmgr;

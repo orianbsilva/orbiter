@@ -7,6 +7,7 @@
 
 #include "VkVPlanet.h"
 #include "VkSurfMgr2.h"
+#include "VkVBase.h"
 #include "VkCloudMgr2.h"
 #include "VkTileMgr.h"
 #include "VkRingMgr.h"
@@ -338,6 +339,7 @@ VkVPlanet::VkVPlanet(OBJHANDLE _hObj, const VkScene *scene)
 
 VkVPlanet::~VkVPlanet()
 {
+	vbase.clear();
 	ringmgr.reset();
 	cloudmgr.reset();
 	surfmgr.reset();
@@ -607,6 +609,31 @@ bool VkVPlanet::Update(bool bMainScene)
 		const uint32_t rres = (patchres <= 3) ? 0u : ((patchres <= 4) ? 1u : 2u);
 		ringmgr->SetMeshRes(rres);
 	}
+
+	// Surface base visuals exist only while the base covers more than a few pixels
+	const DWORD nbase = oapiGetBaseCount(hObj);
+	if (vbase.size() != nbase)
+		vbase.resize(nbase);
+	if (nbase) {
+		const VECTOR3 camPos = scn->GetCameraGPos();
+		const double scale = (double)scn->GetViewH() / scn->GetTanAp();
+		for (DWORD i = 0; i < nbase; ++i) {
+			OBJHANDLE hBase = oapiGetBaseByIndex(hObj, i);
+			if (!hBase)
+				continue;
+			VECTOR3 pos;
+			oapiGetGlobalPos(hBase, &pos);
+			const double apprad = oapiGetSize(hBase) * scale / std::max(1.0, dist(pos, camPos));
+			if (bMainScene) {
+				if (vbase[i] && apprad < 1.0)
+					vbase[i].reset();
+				else if (!vbase[i] && apprad > 2.0)
+					vbase[i] = std::make_unique<VkVBase>(hBase, scn, this);
+			}
+			if (vbase[i])
+				vbase[i]->Update(bMainScene);
+		}
+	}
 	return true;
 }
 
@@ -658,9 +685,12 @@ bool VkVPlanet::GetElevation(double queryLng, double queryLat, double *outElev) 
 
 void VkVPlanet::PrepareRender(VkCommandBuffer cmd, uint32_t frameIdx, bool internalPass)
 {
-	(void)frameIdx;
 	if (!active || internalPass || !scn || !gc)
 		return;
+
+	for (auto &base : vbase)
+		if (base)
+			base->PrepareRender(cmd, frameIdx, internalPass);
 
 	CheckResolution();
 
@@ -840,6 +870,12 @@ bool VkVPlanet::Render(VkCommandBuffer cmd)
 	} else if (surfmgr) {
 		surfmgr->Render(cmd, size, std::min(patchres, 8), bUseZBuf ? VkPlanetPass::SurfaceZ : VkPlanetPass::SurfaceNoZ);
 	}
+
+	// Base structures stand on the surface: they need the depth buffer the surface was drawn with
+	if (bUseZBuf)
+		for (auto &base : vbase)
+			if (base)
+				base->Render(cmd);
 
 	if (cloudvis & 2u) {
 		if (cloudmgr2) {
