@@ -13,7 +13,12 @@ inside the rings and everything outside stays as it was. Each ring gives a tile
 level and the half-width in km of the square around the site that it covers:
 
     hirestiles.py --out ~/orbiter/Textures/Earth --site -97.1557 25.9970 \\
-        --surf 20:3,19:8,18:16,17:30,16:50,15:80,14:120 --elev 19:8,18:16,17:30
+        --surf 20:3,19:8,18:16,17:30,16:50,15:80,14:120 --elev 18:6,17:12,16:24,15:50
+
+Elevation rings deeper than the body's MaxPatchResolution minus 3 are of no use:
+the simulation does not read them, the graphics client does, and a vessel then
+stands on ground that is drawn somewhere else. Surface rings deeper than the
+imagery's own resolution (about level 20 for NAIP) only add size.
 
 Coverage is the United States only (that is what the two services hold).
 Needs Python 3 with numpy and Pillow.
@@ -31,7 +36,7 @@ import urllib.parse
 import urllib.request
 
 import numpy as np
-from PIL import Image
+from PIL import Image, ImageFile
 
 NAIP = "https://imagery.nationalmap.gov/arcgis/rest/services/USGSNAIPImagery/ImageServer/exportImage"
 DEM = "https://elevation.nationalmap.gov/arcgis/rest/services/3DEPElevation/ImageServer/exportImage"
@@ -195,6 +200,33 @@ def do_surf_block(out, lvl, brow, bcol, wanted, force):
     return written, skipped
 
 
+def read_elevation(data):
+    """Decode an elevation GeoTIFF to metres, with 0 where there is no data.
+
+    The service leaves out the blocks of the image it has nothing for (open sea, abroad):
+    their offset in the file's block table is zero. A decoder that does not know reads
+    whatever bytes it finds there, so those blocks are blanked here from the table.
+    Returns None if nothing in the image is data."""
+    ImageFile.LOAD_TRUNCATED_IMAGES = True  # a file ending in left-out blocks is shorter than its header says
+    im = Image.open(io.BytesIO(data))
+    tags = im.tag_v2
+    a = np.array(im, dtype=np.float32)
+    have = np.ones(a.shape, bool)
+    if 324 in tags and 322 in tags and 323 in tags:
+        tw, th = int(tags[322]), int(tags[323])
+        across = -(-a.shape[1] // tw)
+        counts = tags.get(325, ())
+        for k, off in enumerate(tags[324]):
+            if off == 0 or (k < len(counts) and counts[k] == 0):
+                y, x = (k // across) * th, (k % across) * tw
+                have[y:y + th, x:x + tw] = False
+    with np.errstate(invalid="ignore"):
+        have &= np.isfinite(a) & (a > -500.0) & (a < 9000.0)  # the no-data marker inside a block is far outside
+    if not have.any():
+        return None
+    return np.where(have, a, 0.0).astype(np.float32)
+
+
 def do_elev_block(out, lvl, brow, bcol, wanted, force):
     todo = [(r, c) for (r, c) in wanted if force or not os.path.exists(tile_path(out, "Elev", lvl, r, c, "elv"))]
     if not todo:
@@ -209,9 +241,11 @@ def do_elev_block(out, lvl, brow, bcol, wanted, force):
     bbox = (w - 1.5 * dlng, s - 1.5 * dlat, e + 1.5 * dlng, n + 1.5 * dlat)
     data = fetch(DEM, {"bbox": "%.10f,%.10f,%.10f,%.10f" % bbox, "bboxSR": 4326, "imageSR": 4326,
                        "size": "%d,%d" % (px, px), "format": "tiff", "pixelType": "F32",
-                       "interpolation": "RSP_BilinearInterpolation", "f": "image"})
-    a = np.asarray(Image.open(io.BytesIO(data)), dtype=np.float32)
-    a = np.where(np.isfinite(a) & (a > -1000.0) & (a < 10000.0), a, 0.0)
+                       # Nearest neighbour: any blending would smear the junk in no-data areas into real heights
+                       "interpolation": "RSP_NearestNeighbor", "f": "image"})
+    a = read_elevation(data)
+    if a is None or a.shape != (px, px):
+        return 0, len(todo)
     a = a[::-1]  # south first
     written = 0
     for (r, c) in todo:
@@ -266,7 +300,7 @@ def main():
                 failed += 1
                 print("failed %s: %s" % (futs[fut], exc), flush=True)
             if done % 20 == 0 or done == len(work):
-                print("%d/%d requests, %d tiles written, %d without imagery, %d failed"
+                print("%d/%d requests, %d tiles written, %d without data, %d failed"
                       % (done, len(work), written, skipped, failed), flush=True)
     return 1 if failed else 0
 

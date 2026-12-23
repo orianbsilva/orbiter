@@ -388,8 +388,10 @@ float VkScene::ComputeNearClipPlane()
 	double camAGL = Camera.elev;
 	if (Camera.hObj_proxy && oapiGetObjectType(Camera.hObj_proxy) == OBJTP_PLANET)
 		camAGL -= oapiSurfaceElevation(Camera.hObj_proxy, Camera.lng, Camera.lat);
-	if (camAGL <= 10.0)
-		znear = std::min(znear, std::max(0.25f, float(camAGL * 0.4)));
+	// The ground is the one thing the loop above does not measure, and it is in view at any
+	// height: a near plane set by a vessel 30 m away cuts the ground out from under a camera
+	// standing 12 m above it. Nothing on level ground is nearer than the camera's own height.
+	znear = std::min(znear, std::max(0.25f, float(camAGL * 0.4)));
 
 	return znear;
 }

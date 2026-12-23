@@ -484,12 +484,13 @@ std::unique_ptr<VkTileMesh> VkTile::CreateMesh_quadpatch(
 	}
 
 	if (elev) {
-		const double dyCell = radius * kPi / double(nlat * grdlat);
+		const double dyCell = radius * kPi / (double(nlat) * double(grdlat));
 		int vn = 0;
 		for (int i = 0; i <= grdlat; ++i) {
 			const double lat = minlat + (maxlat - minlat) * double(i) / double(grdlat);
 			const double slat = std::sin(lat), clat = std::cos(lat);
-			const double dzCell = radius * kPi2 * std::cos(lat) / double(nlng * grdlng);
+			// as integers the product overflows at the deepest level and turns the normals over
+			const double dzCell = radius * kPi2 * std::cos(lat) / (double(nlng) * double(grdlng));
 			const double dydz = dyCell * dzCell;
 			for (int j = 0; j <= grdlng; ++j) {
 				const double lng = minlng + (maxlng - minlng) * double(j) / double(grdlng);
