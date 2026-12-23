@@ -1,4 +1,5 @@
 #version 460
+#extension GL_GOOGLE_include_directive : require
 
 // ==============================================================
 // MeshBasic.frag
@@ -37,21 +38,9 @@ vec3 ToLinear(vec3 c) { return pow(max(c, vec3(0.0)), vec3(2.2)); }
 #extension GL_EXT_ray_query : require
 layout(set = 2, binding = 0) uniform accelerationStructureEXT uRayScene;
 
-// 1 when nothing stands between the point and the sun, 0 otherwise.
-// posW is relative to the camera, which is also the frame the scene's instances are in.
-float SunVisibility(vec3 posW, vec3 nrmW, vec3 toSun)
-{
-	float eps = max(0.02, length(posW) * 3e-4);
-	vec3 org = posW + nrmW * eps + toSun * eps;
-	rayQueryEXT rq;
-	rayQueryInitializeEXT(rq, uRayScene,
-		gl_RayFlagsTerminateOnFirstHitEXT | gl_RayFlagsOpaqueEXT, 0xFF, org, 0.0, toSun, 2.0e5);
-	while (rayQueryProceedEXT(rq)) {}
-	return (rayQueryGetIntersectionTypeEXT(rq, true) == gl_RayQueryCommittedIntersectionNoneEXT) ? 1.0 : 0.0;
-}
-#else
-float SunVisibility(vec3 posW, vec3 nrmW, vec3 toSun) { return 1.0; }
 #endif
+
+#include "RayLight.glsl"
 
 vec3 SafeNormalize(vec3 v, vec3 fallback)
 {
@@ -75,30 +64,56 @@ void main()
 		vec3 sDir = SafeNormalize(ubo.sunDir.xyz, vec3(0.0, 0.0, 1.0));
 		vec3 cSun = ToLinear(ubo.sunColor.rgb);
 		float dLN = clamp(-dot(sDir, nrmW), 0.0, 1.0);
-		if (dLN > 0.0)
-			dLN *= SunVisibility(-vToCamW, nrmW, -sDir);
+		float dLNgeo = dLN; // the angle alone; dLN below also carries the shadow
+		float sunVis = (dLN > 0.0) ? SunVisibility(-vToCamW, nrmW, -sDir) : 0.0;
+		dLN *= sunVis;
 
 		if (ubo.flags.w > 0.5)
 			cDiff.rgb = vec3(1.0);
 
-		// Environment light: sky above, sunlit ground below, blended by the normal's elevation
+		vec3 camD = SafeNormalize(vToCamW, vec3(0.0, 0.0, -1.0));
+		float dNV = clamp(dot(nrmW, camD), 1e-3, 1.0);
+
+		// Environment light: sky above, sunlit ground below, blended by the normal's elevation.
+		// It is sunlight that took a detour, and nearby geometry can stand in its way too.
 		vec3 env = vec3(0.0);
+		vec3 envRefl = vec3(0.0);
 		if (ubo.upDir.w > 0.5) {
+			float open = SkyVisibility(-vToCamW, nrmW);
 			float hemi = 0.5 + 0.5 * dot(nrmW, ubo.upDir.xyz);
-			// Indirect light is sunlight too: it carries the colour of the sun and vanishes with it
-			env = mix(ubo.groundLight.rgb, ubo.skyLight.rgb, hemi);
+			env = mix(ubo.groundLight.rgb, ubo.skyLight.rgb, hemi) * open;
+			float hemiR = smoothstep(-0.15, 0.25, dot(reflect(-camD, nrmW), ubo.upDir.xyz));
+			envRefl = mix(ubo.groundLight.rgb, ubo.skyLight.rgb, hemiR) * open;
 		}
 
 		// No clamp: the scene target holds light, the tone curve deals with the range
 		cDiff.rgb *= mDiffuse * (dLN * cSun + env) + mEmissive;
 
-		vec3 camD = SafeNormalize(vToCamW, vec3(0.0, 0.0, -1.0));
-		vec3 hlfW = SafeNormalize(camD - sDir, nrmW);
-		float fSun = 0.0;
-		if (dLN > 0.0 && ubo.matSpecular.a >= 0.1)
-			fSun = pow(clamp(dot(hlfW, nrmW), 0.0, 1.0), max(ubo.matSpecular.a, 1.0));
+		// Surface reflection. The legacy material gives a specular colour and exponent:
+		// the exponent sets the roughness of a microfacet surface, the colour how much it
+		// reflects head-on beyond what any paint or plastic does (4%).
+		if (ubo.matSpecular.a >= 0.1) {
+			float alpha = clamp(sqrt(2.0 / (ubo.matSpecular.a + 2.0)), 0.03, 1.0);
+			vec3 f0 = vec3(0.04) + 0.3 * ToLinear(ubo.matSpecular.rgb);
+			vec3 fresnelV = f0 + (1.0 - f0) * pow(1.0 - dNV, 5.0);
+			float gloss = (1.0 - alpha) * (1.0 - alpha);
+			vec3 spec = envRefl * fresnelV * gloss;
 
-		cDiff.rgb += ToLinear(ubo.matSpecular.rgb) * (fSun * cSun);
+			if (dLN > 0.0) {
+				vec3 hlfW = SafeNormalize(camD - sDir, nrmW);
+				float dNH = clamp(dot(nrmW, hlfW), 0.0, 1.0);
+				float dVH = clamp(dot(camD, hlfW), 0.0, 1.0);
+				float a2 = alpha * alpha;
+				float den = dNH * dNH * (a2 - 1.0) + 1.0;
+				float D = a2 / (3.14159265 * den * den);
+				float k = alpha * 0.5;
+				float G = (dLNgeo / (dLNgeo * (1.0 - k) + k)) * (dNV / (dNV * (1.0 - k) + k));
+				vec3 F = f0 + (1.0 - f0) * pow(1.0 - dVH, 5.0);
+				// Sun irradiance is pi in units where a white matte surface reflects 1
+				spec += cSun * (D * G / (4.0 * dNV)) * F * (3.14159265 * sunVis);
+			}
+			cDiff.rgb += spec;
+		}
 	}
 
 	cDiff.rgb *= ubo.sunColor.w;

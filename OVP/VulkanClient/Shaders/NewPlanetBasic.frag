@@ -42,21 +42,9 @@ vec3 ToLinear(vec3 c) { return pow(max(c, vec3(0.0)), vec3(2.2)); }
 #extension GL_EXT_ray_query : require
 layout(set = 2, binding = 0) uniform accelerationStructureEXT uRayScene;
 
-// 1 when nothing stands between the point and the sun, 0 otherwise.
-// posW is relative to the camera, which is also the frame the scene's instances are in.
-float SunVisibility(vec3 posW, vec3 nrmW, vec3 toSun)
-{
-	float eps = max(0.02, length(posW) * 3e-4);
-	vec3 org = posW + nrmW * eps + toSun * eps;
-	rayQueryEXT rq;
-	rayQueryInitializeEXT(rq, uRayScene,
-		gl_RayFlagsTerminateOnFirstHitEXT | gl_RayFlagsOpaqueEXT, 0xFF, org, 0.0, toSun, 2.0e5);
-	while (rayQueryProceedEXT(rq)) {}
-	return (rayQueryGetIntersectionTypeEXT(rq, true) == gl_RayQueryCommittedIntersectionNoneEXT) ? 1.0 : 0.0;
-}
-#else
-float SunVisibility(vec3 posW, vec3 nrmW, vec3 toSun) { return 1.0; }
 #endif
+
+#include "RayLight.glsl"
 
 void main()
 {
@@ -212,7 +200,7 @@ void main()
 
 		// Sky light: sunlight scattered by the atmosphere, so it carries the sky's hue,
 		// fades with the sun and is all that lights ground in shadow
-		vec3 cSky = ubo.atmoSky.rgb * sunVis;
+		vec3 cSky = ubo.atmoSky.rgb * (sunVis * SkyVisibility(inPosW, nvrW));
 		vec3 cLit = cTex.rgb * (sunTint * fDiff + cSky);
 		cLit += sunTint * spec * 1.15;
 
