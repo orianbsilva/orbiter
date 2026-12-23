@@ -45,7 +45,7 @@ struct VkMeshDrawUBO {
 	oapi::FVECTOR4 matEmissive; ///< rgba
 	oapi::FVECTOR4 flags;       ///< x = mtrlAlpha, y = textured, z = fullyLit, w = noColor
 	oapi::FVECTOR4 skyLight;    ///< rgb = light from the sky hemisphere
-	oapi::FVECTOR4 groundLight; ///< rgb = sun light bounced off the ground
+	oapi::FVECTOR4 groundLight; ///< rgb = sun light bounced off the ground, w = 1 if a normal map is bound (set by DrawMeshGroup)
 	oapi::FVECTOR4 upDir;       ///< xyz = local vertical, w = 1 if valid
 };
 static_assert(sizeof(VkMeshDrawUBO) == 288, "VkMeshDrawUBO must match std140 layout");
@@ -93,7 +93,8 @@ public:
 		VkImageView texView,
 		bool useWrapSampler,
 		const VkMesh &mesh,
-		DWORD grpIdx);
+		DWORD grpIdx,
+		VkImageView normalView = VK_NULL_HANDLE);
 
 	/**
 	 * \brief Draw a camera-facing textured billboard quad (used by VkVStar solar disc).

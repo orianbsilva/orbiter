@@ -942,7 +942,12 @@ bool VkVVessel::RenderStage(VkCommandBuffer cmd, bool internalPass, bool translu
 			ubo.groundLight = envLight.ground;
 			ubo.upDir       = envLight.up;
 
-			renderer->DrawMeshGroup(cmd, frameIdx, pass, ubo, texView, useWrap, *rec.mesh, g);
+			VkImageView normView = VK_NULL_HANDLE;
+			if (bTextured && !bHUD) {
+				if (VkSurfNative *nm = tex->GetMap(MAP_NORMAL); nm && nm->GetImageView() != VK_NULL_HANDLE)
+					normView = nm->GetImageView();
+			}
+			renderer->DrawMeshGroup(cmd, frameIdx, pass, ubo, texView, useWrap, *rec.mesh, g, normView);
 		}
 	}
 

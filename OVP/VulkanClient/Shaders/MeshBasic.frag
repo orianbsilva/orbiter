@@ -42,6 +42,25 @@ layout(set = 2, binding = 0) uniform accelerationStructureEXT uRayScene;
 
 #include "RayLight.glsl"
 
+layout(set = 3, binding = 0) uniform sampler2D uNorm;
+
+// Tilt the surface normal by a tangent-space normal map. The tangent frame comes from how
+// position and texture coordinate change across the pixel, so the mesh needs no tangents.
+vec3 ApplyNormalMap(vec3 N, vec3 posW, vec2 uv)
+{
+	vec3 tn = texture(uNorm, uv).xyz * 2.0 - 1.0;
+	vec3 dp1 = dFdx(posW), dp2 = dFdy(posW);
+	vec2 duv1 = dFdx(uv), duv2 = dFdy(uv);
+	vec3 dp2perp = cross(dp2, N), dp1perp = cross(N, dp1);
+	vec3 T = dp2perp * duv1.x + dp1perp * duv2.x;
+	vec3 B = dp2perp * duv1.y + dp1perp * duv2.y;
+	float m = max(dot(T, T), dot(B, B));
+	if (m < 1e-20)
+		return N;
+	float inv = inversesqrt(m);
+	return normalize(T * (inv * tn.x) + B * (inv * tn.y) + N * tn.z);
+}
+
 vec3 SafeNormalize(vec3 v, vec3 fallback)
 {
 	float len2 = dot(v, v);
@@ -60,12 +79,15 @@ void main()
 			cDiff.rgb = vec3(1.0);
 		cDiff.rgb *= ToLinear(clamp(ubo.matDiffuse.rgb + ubo.matEmissive.rgb, 0.0, 1.0));
 	} else {
-		vec3 nrmW = SafeNormalize(vNormalW, vec3(0.0, 1.0, 0.0));
+		vec3 nrmG = SafeNormalize(vNormalW, vec3(0.0, 1.0, 0.0)); // the mesh's own normal: rays start along it
+		vec3 nrmW = nrmG;
+		if (ubo.groundLight.w > 0.5 && ubo.flags.y > 0.5)
+			nrmW = ApplyNormalMap(nrmG, -vToCamW, vUV);
 		vec3 sDir = SafeNormalize(ubo.sunDir.xyz, vec3(0.0, 0.0, 1.0));
 		vec3 cSun = ToLinear(ubo.sunColor.rgb);
 		float dLN = clamp(-dot(sDir, nrmW), 0.0, 1.0);
 		float dLNgeo = dLN; // the angle alone; dLN below also carries the shadow
-		float sunVis = (dLN > 0.0) ? SunVisibility(-vToCamW, nrmW, -sDir) : 0.0;
+		float sunVis = (dLN > 0.0) ? SunVisibility(-vToCamW, nrmG, -sDir) : 0.0;
 		dLN *= sunVis;
 
 		if (ubo.flags.w > 0.5)
@@ -79,7 +101,7 @@ void main()
 		vec3 env = vec3(0.0);
 		vec3 envRefl = vec3(0.0);
 		if (ubo.upDir.w > 0.5) {
-			float open = SkyVisibility(-vToCamW, nrmW);
+			float open = SkyVisibility(-vToCamW, nrmG);
 			float hemi = 0.5 + 0.5 * dot(nrmW, ubo.upDir.xyz);
 			env = mix(ubo.groundLight.rgb, ubo.skyLight.rgb, hemi) * open;
 			float hemiR = smoothstep(-0.15, 0.25, dot(reflect(-camD, nrmW), ubo.upDir.xyz));

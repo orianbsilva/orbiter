@@ -85,7 +85,9 @@ void VkVBase::PrepareRender(VkCommandBuffer cmd, uint32_t frameIdx, bool interna
 			if (!grp)
 				continue;
 			// Only upright structures cast shadows; the flat ones (pads, markings) lie on the ground
-			if (ray && s.aboveShadows && !(grp->UsrFlag & 0x3u) && !s.mesh->IsGroupAdditive(g) && !s.mesh->IsGroupTranslucent(g))
+			// (a flat group can also sit among the upright ones: anything thinner than half a metre is ground)
+			const bool flat = !grp->geom || (grp->geom->bbox.max.y - grp->geom->bbox.min.y) < 0.5f;
+			if (ray && s.aboveShadows && !flat && !(grp->UsrFlag & 0x3u) && !s.mesh->IsGroupAdditive(g) && !s.mesh->IsGroupTranslucent(g))
 				ray->AddInstance(grp->geom, s.mesh->GetGroupWorldMatrix(g, mWorld));
 			if (grp->TexIdx == 0)
 				continue;
@@ -165,7 +167,12 @@ void VkVBase::DrawStructures(VkCommandBuffer cmd, bool translucentStage)
 			ubo.groundLight = envLight.ground;
 			ubo.upDir       = envLight.up;
 
-			renderer->DrawMeshGroup(cmd, frameIdx, pass, ubo, texView, true, mesh, g);
+			VkImageView normView = VK_NULL_HANDLE;
+			if (bTextured) {
+				if (VkSurfNative *nm = tex->GetMap(MAP_NORMAL); nm && nm->GetImageView() != VK_NULL_HANDLE)
+					normView = nm->GetImageView();
+			}
+			renderer->DrawMeshGroup(cmd, frameIdx, pass, ubo, texView, true, mesh, g, normView);
 		}
 	}
 }

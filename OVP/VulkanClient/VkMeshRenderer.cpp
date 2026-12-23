@@ -214,10 +214,12 @@ bool VkMeshRenderer::CreateSamplersAndLayouts()
 		return false;
 	}
 
-	const VkDescriptorSetLayout meshSets[3] = { uboSetLayout, texSetLayout, rayScene ? rayScene->SetLayout() : VK_NULL_HANDLE };
+	// Set 2 is the ray scene where there is one (a texture set stands in otherwise and is never used),
+	// set 3 the normal map
+	const VkDescriptorSetLayout meshSets[4] = { uboSetLayout, texSetLayout, rayScene ? rayScene->SetLayout() : texSetLayout, texSetLayout };
 	VkPipelineLayoutCreateInfo meshPlci{};
 	meshPlci.sType          = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
-	meshPlci.setLayoutCount = rayScene ? 3 : 2;
+	meshPlci.setLayoutCount = 4;
 	meshPlci.pSetLayouts    = meshSets;
 	if (vkCreatePipelineLayout(dev, &meshPlci, nullptr, &meshPipeLayout) != VK_SUCCESS) {
 		VkLogErr("VkMeshRenderer: vkCreatePipelineLayout(mesh) failed");
@@ -650,7 +652,8 @@ bool VkMeshRenderer::DrawMeshGroup(
 	VkImageView texView,
 	bool useWrapSampler,
 	const VkMesh &mesh,
-	DWORD grpIdx)
+	DWORD grpIdx,
+	VkImageView normalView)
 {
 	const VkPipeline pipe = PipelineForPass(pass);
 	if (cmd == VK_NULL_HANDLE || pipe == VK_NULL_HANDLE || frameIdx >= VkSwapchain::kMaxFramesInFlight)
@@ -658,14 +661,21 @@ bool VkMeshRenderer::DrawMeshGroup(
 
 	VkDescriptorSet uboSet = VK_NULL_HANDLE;
 	uint32_t dynOffset = 0;
-	if (!AllocateUboSlot(frameIdx, ubo, uboSet, dynOffset))
+	VkMeshDrawUBO drawUbo = ubo;
+	drawUbo.groundLight.w = (normalView != VK_NULL_HANDLE) ? 1.0f : 0.0f;
+	if (!AllocateUboSlot(frameIdx, drawUbo, uboSet, dynOffset))
 		return false;
 
 	VkDescriptorSet texSet = GetOrCreateTexDescriptorSet(frameIdx, texView, useWrapSampler);
 	if (texSet == VK_NULL_HANDLE)
 		return false;
+	// Without a normal map the slot still needs something valid: the colour texture, unread
+	VkDescriptorSet normSet = (normalView != VK_NULL_HANDLE) ? GetOrCreateTexDescriptorSet(frameIdx, normalView, true) : texSet;
+	if (normSet == VK_NULL_HANDLE)
+		normSet = texSet;
 
 	vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipe);
+	vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, meshPipeLayout, 3, 1, &normSet, 0, nullptr);
 	vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, meshPipeLayout, 0, 1, &uboSet, 1, &dynOffset);
 	vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, meshPipeLayout, 1, 1, &texSet, 0, nullptr);
 	if (rayScene) {

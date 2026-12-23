@@ -764,6 +764,11 @@ void VkSurfNative::TransitionLayout(
 
 void VkSurfNative::TransitionToShaderRead(VkCommandBuffer cmd)
 {
+	// Whoever samples this texture may sample the maps that go with it
+	for (VkSurfNative *m : pMap) {
+		if (m && m != this)
+			m->TransitionToShaderRead(cmd);
+	}
 	TransitionLayout(
 		cmd,
 		VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
