@@ -10,6 +10,10 @@
 #include "VkLog.h"
 #include <algorithm>
 #include <cstring>
+#include <thread>
+#ifndef _WIN32
+#include <SDL3/SDL.h>
+#endif
 
 namespace {
 
@@ -153,7 +157,15 @@ bool VkSwapchain::CreateSwapchainInternal(uint32_t width, uint32_t height)
 			.add_fallback_present_mode(VK_PRESENT_MODE_MAILBOX_KHR)
 			.add_fallback_present_mode(VK_PRESENT_MODE_FIFO_KHR);
 	} else {
+#ifdef _WIN32
 		builder.set_desired_present_mode(VK_PRESENT_MODE_FIFO_KHR);
+#else
+		// On Wayland a FIFO present waits for the compositor's frame callback, which never
+		// arrives while the window is hidden or fully covered: the simulation would freeze.
+		// MAILBOX does not tear and does not wait; frames are paced on the CPU instead.
+		builder.set_desired_present_mode(VK_PRESENT_MODE_MAILBOX_KHR)
+			.add_fallback_present_mode(VK_PRESENT_MODE_FIFO_KHR);
+#endif
 	}
 
 	if (swapchain.swapchain != VK_NULL_HANDLE)
@@ -168,6 +180,19 @@ bool VkSwapchain::CreateSwapchainInternal(uint32_t width, uint32_t height)
 
 	DestroySwapchainInternal();
 	swapchain = scRet.value();
+
+	paceInterval = 0.0;
+#ifndef _WIN32
+	if (!noVSync && swapchain.present_mode != VK_PRESENT_MODE_FIFO_KHR) {
+		float hz = 60.0f;
+		const SDL_DisplayMode *mode = SDL_GetCurrentDisplayMode(SDL_GetPrimaryDisplay());
+		if (mode && mode->refresh_rate > 1.0f)
+			hz = mode->refresh_rate;
+		paceInterval = 1.0 / (double)hz;
+		paceNext = std::chrono::steady_clock::now();
+	}
+#endif
+	VkLogInfo("Swapchain present mode %s%s", PresentModeName(swapchain.present_mode), paceInterval > 0.0 ? " (CPU frame pacing)" : "");
 
 	auto imgRet = swapchain.get_images();
 	auto viewRet = swapchain.get_image_views();
@@ -1212,6 +1237,15 @@ bool VkSwapchain::Present(HWND hWnd)
 
 	VkResult presRes = vkQueuePresentKHR(ctx->PresentQueue(), &pi);
 	currentFrame = (currentFrame + 1) % kMaxFramesInFlight;
+
+	if (paceInterval > 0.0) {
+		const auto now = std::chrono::steady_clock::now();
+		paceNext += std::chrono::duration_cast<std::chrono::steady_clock::duration>(std::chrono::duration<double>(paceInterval));
+		if (paceNext > now)
+			std::this_thread::sleep_until(paceNext);
+		else
+			paceNext = now; // running behind: do not try to catch up
+	}
 
 	if (presRes == VK_ERROR_OUT_OF_DATE_KHR || presRes == VK_SUBOPTIMAL_KHR || needsRecreate) {
 		RECT rc{};

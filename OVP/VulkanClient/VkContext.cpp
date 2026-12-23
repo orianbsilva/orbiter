@@ -139,6 +139,14 @@ bool VkContext::CreateInstance(bool enableValidation)
 				VK_DEBUG_UTILS_MESSAGE_SEVERITY_ERROR_BIT_EXT);
 	}
 
+#ifndef _WIN32
+	// The window system in use (Wayland, X11, off-screen, ...) is SDL's choice: enable what it needs
+	Uint32 sdlExtCount = 0;
+	if (const char *const *sdlExt = SDL_Vulkan_GetInstanceExtensions(&sdlExtCount))
+		for (Uint32 i = 0; i < sdlExtCount; ++i)
+			builder.enable_extension(sdlExt[i]);
+#endif
+
 	auto instRet = builder.build();
 	if (!instRet) {
 		VkLogErr("Vulkan instance creation failed: %s (VkResult=%d)",

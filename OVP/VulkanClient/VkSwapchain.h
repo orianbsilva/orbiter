@@ -9,6 +9,7 @@
 #define __VKCLIENT_VKSWAPCHAIN_H
 
 #include "VkAPI.h"
+#include <chrono>
 #include <vector>
 
 class VkContext;
@@ -133,6 +134,10 @@ private:
 
 	VkContext *ctx = nullptr;
 	bool noVSync = false;
+	/// Frame interval enforced on the CPU when presentation itself does not wait for the display
+	/// (non-blocking present mode chosen although vertical sync was requested); 0 = no pacing.
+	double paceInterval = 0.0;
+	std::chrono::steady_clock::time_point paceNext{};
 
 	vkb::Swapchain swapchain;
 	std::vector<VkImage> images;
