@@ -29,6 +29,14 @@ STAGES = {
 }
 
 
+# Extra outputs built from another source with preprocessor definitions:
+# output stem -> (source file, [definitions])
+VARIANTS = {
+    "MeshBasicRT.frag": ("MeshBasic.frag", ["RAY_SHADOWS=1"]),
+    "NewPlanetBasicRT.frag": ("NewPlanetBasic.frag", ["RAY_SHADOWS=1"]),
+}
+
+
 def find_compiler():
     sdk = os.environ.get("VULKAN_SDK", "")
     sdk_bins = [Path(sdk) / "Bin", Path(sdk) / "bin"] if sdk else []
@@ -45,14 +53,14 @@ def find_compiler():
     sys.exit("Error: neither glslc nor glslangValidator found (install Vulkan SDK or add to PATH).")
 
 
-def compile_shader(tool: str, exe: str, src: Path) -> bytes:
+def compile_shader(tool: str, exe: str, src: Path, defines=()) -> bytes:
     with tempfile.NamedTemporaryFile(suffix=".spv", delete=False) as tf:
         spv_path = Path(tf.name)
     try:
         if tool == "glslc":
-            cmd = [exe, "-O", str(src), "-o", str(spv_path)]
+            cmd = [exe, "-O", "--target-env=vulkan1.3", *[f"-D{d}" for d in defines], str(src), "-o", str(spv_path)]
         else:
-            cmd = [exe, "-V", str(src), "-o", str(spv_path)]
+            cmd = [exe, "-V", "--target-env", "vulkan1.3", *[f"-D{d}" for d in defines], str(src), "-o", str(spv_path)]
         res = subprocess.run(cmd, capture_output=True, text=True)
         if res.returncode != 0:
             sys.stderr.write(res.stdout + res.stderr)
@@ -109,6 +117,11 @@ def main():
         spv = compile_shader(tool, exe, src)
         out = write_header(src, spv)
         print(f"{src.name} -> {out.name} ({len(spv)} bytes, {tool})")
+        for vname, (base, defines) in VARIANTS.items():
+            if base == src.name:
+                spv = compile_shader(tool, exe, src, defines)
+                out = write_header(src.with_name(vname), spv)
+                print(f"{src.name} {defines} -> {out.name} ({len(spv)} bytes, {tool})")
 
 
 if __name__ == "__main__":

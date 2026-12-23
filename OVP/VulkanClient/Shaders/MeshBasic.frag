@@ -1,4 +1,4 @@
-#version 450
+#version 460
 
 // ==============================================================
 // MeshBasic.frag
@@ -30,6 +30,26 @@ layout(location = 2) in vec2 vUV;
 
 layout(location = 0) out vec4 outColor;
 
+#ifdef RAY_SHADOWS
+#extension GL_EXT_ray_query : require
+layout(set = 2, binding = 0) uniform accelerationStructureEXT uRayScene;
+
+// 1 when nothing stands between the point and the sun, 0 otherwise.
+// posW is relative to the camera, which is also the frame the scene's instances are in.
+float SunVisibility(vec3 posW, vec3 nrmW, vec3 toSun)
+{
+	float eps = max(0.02, length(posW) * 3e-4);
+	vec3 org = posW + nrmW * eps + toSun * eps;
+	rayQueryEXT rq;
+	rayQueryInitializeEXT(rq, uRayScene,
+		gl_RayFlagsTerminateOnFirstHitEXT | gl_RayFlagsOpaqueEXT, 0xFF, org, 0.0, toSun, 2.0e5);
+	while (rayQueryProceedEXT(rq)) {}
+	return (rayQueryGetIntersectionTypeEXT(rq, true) == gl_RayQueryCommittedIntersectionNoneEXT) ? 1.0 : 0.0;
+}
+#else
+float SunVisibility(vec3 posW, vec3 nrmW, vec3 toSun) { return 1.0; }
+#endif
+
 vec3 SafeNormalize(vec3 v, vec3 fallback)
 {
 	float len2 = dot(v, v);
@@ -49,6 +69,8 @@ void main()
 		vec3 sDir = SafeNormalize(ubo.sunDir.xyz, vec3(0.0, 0.0, 1.0));
 		vec3 cSun = clamp(ubo.sunColor.rgb, 0.0, 1.0);
 		float dLN = clamp(-dot(sDir, nrmW), 0.0, 1.0);
+		if (dLN > 0.0)
+			dLN *= SunVisibility(-vToCamW, nrmW, -sDir);
 
 		if (ubo.flags.w > 0.5)
 			cDiff.rgb = vec3(1.0);

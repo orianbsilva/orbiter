@@ -1,4 +1,4 @@
-#version 450
+#version 460
 
 layout(set = 0, binding = 0) uniform PlanetDrawUBO {
 	mat4 mViewProj;
@@ -27,6 +27,26 @@ layout(location = 2) in vec3 inNrmW;
 layout(location = 3) in vec3 inPlGeo;
 
 layout(location = 0) out vec4 outColor;
+
+#ifdef RAY_SHADOWS
+#extension GL_EXT_ray_query : require
+layout(set = 2, binding = 0) uniform accelerationStructureEXT uRayScene;
+
+// 1 when nothing stands between the point and the sun, 0 otherwise.
+// posW is relative to the camera, which is also the frame the scene's instances are in.
+float SunVisibility(vec3 posW, vec3 nrmW, vec3 toSun)
+{
+	float eps = max(0.02, length(posW) * 3e-4);
+	vec3 org = posW + nrmW * eps + toSun * eps;
+	rayQueryEXT rq;
+	rayQueryInitializeEXT(rq, uRayScene,
+		gl_RayFlagsTerminateOnFirstHitEXT | gl_RayFlagsOpaqueEXT, 0xFF, org, 0.0, toSun, 2.0e5);
+	while (rayQueryProceedEXT(rq)) {}
+	return (rayQueryGetIntersectionTypeEXT(rq, true) == gl_RayQueryCommittedIntersectionNoneEXT) ? 1.0 : 0.0;
+}
+#else
+float SunVisibility(vec3 posW, vec3 nrmW, vec3 toSun) { return 1.0; }
+#endif
 
 void main()
 {
@@ -145,6 +165,8 @@ void main()
 	}
 
 	float fDNS = dot(nrmW, toSun);
+	// Shadows cast on the ground by vessels and structures (geometric normal for the ray offset)
+	float fShadow = (fDNS > 0.0) ? SunVisibility(inPosW, nvrW, toSun) : 1.0;
 
 	float fWater = 0.0;
 	vec3 cityLights = vec3(0.0);
@@ -157,9 +179,9 @@ void main()
 
 	if (ubo.flags1.x > 0.5) {
 		float sunVis = smoothstep(-0.10, 0.16, fDPS);
-		float slopeLit = max(0.0, fDNS) * smoothstep(-0.08, 0.08, fDPS);
+		float slopeLit = max(0.0, fDNS) * smoothstep(-0.08, 0.08, fDPS) * fShadow;
 		float landDiff = 0.25 * sunVis + 0.85 * slopeLit;
-		float fDiff = mix(landDiff, max(0.0, fDPS), fWater);
+		float fDiff = mix(landDiff, max(0.0, fDPS) * (0.25 + 0.75 * fShadow), fWater);
 
 		float sunset = smoothstep(0.25, -0.05, fDPS) * smoothstep(-0.15, 0.04, fDPS);
 		vec3 sunTint = mix(ubo.sunColor.rgb, ubo.horizonColor.rgb, sunset * 0.55);
@@ -168,7 +190,7 @@ void main()
 		float ndh = max(0.0, dot(nrmW, vH));
 		float fresnel = 0.04 + 0.96 * pow(1.0 - max(0.0, dot(nrmW, vRay)), 4.0);
 		float spec = fWater * smoothstep(-0.02, 0.10, fDPS) *
-			(0.28 * pow(ndh, 36.0) + 0.72 * pow(ndh, 128.0)) * fresnel;
+			(0.28 * pow(ndh, 36.0) + 0.72 * pow(ndh, 128.0)) * fresnel * fShadow;
 
 		vec3 cLit = cTex.rgb * (sunTint * fDiff + ubo.atmoColor.rgb * (0.07 * sunVis) + vec3(ubo.sunColor.w));
 		cLit += sunTint * spec * 1.15;
@@ -190,7 +212,7 @@ void main()
 		float ndl = max(0.0, fDNS);
 		float lommel = (2.0 * ndl) / max(ndl + fDCN + 0.35, 0.001);
 		float opposition = 1.0 + 0.12 * pow(clamp(-fDRS, 0.0, 1.0), 4.0);
-		vec3 cLit = cTex.rgb * (ubo.sunColor.rgb * clamp(lommel, 0.0, 1.25) * term * opposition + vec3(ubo.sunColor.w));
+		vec3 cLit = cTex.rgb * (ubo.sunColor.rgb * clamp(lommel, 0.0, 1.25) * term * opposition * fShadow + vec3(ubo.sunColor.w));
 		outColor = vec4(clamp(cLit, 0.0, 1.0), 1.0);
 	}
 }

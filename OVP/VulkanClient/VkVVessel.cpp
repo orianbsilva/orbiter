@@ -12,6 +12,7 @@
 #include "VkMesh.h"
 #include "VkMeshMgr.h"
 #include "VkMeshRenderer.h"
+#include "VkRayScene.h"
 #include "VkPad.h"
 #include "VkSurface.h"
 #include "VulkanClient.h"
@@ -774,12 +775,20 @@ void VkVVessel::PrepareRender(VkCommandBuffer cmd, uint32_t frameIdx, bool inter
 
 		rec.mesh->SyncDynamicBuffers(frameIdx);
 
+		VkRayScene *ray = internalPass ? nullptr : scn->GetRayScene();
+		oapi::FMATRIX4 mWT = mWorld;
+		if (ray && rec.trans)
+			mWT = VkMatMul(*rec.trans, mWorld);
+
 		const DWORD nGrp = rec.mesh->GetGroupCount();
 		for (DWORD g = 0; g < nGrp; ++g) {
 			const VkMesh::GroupRec *pGrp = rec.mesh->GetGroupRec(g);
 			if (!pGrp)
 				continue;
 			const VkMesh::GroupRec &grp = *pGrp;
+			// Shadow casters: visible, opaque groups not flagged "no shadow"
+			if (ray && !(grp.UsrFlag & 0x3u) && !rec.mesh->IsGroupAdditive(g) && !rec.mesh->IsGroupTranslucent(g))
+				ray->AddInstance(grp.geom, rec.mesh->GetGroupWorldMatrix(g, mWT));
 			if (grp.TexIdx != 0) {
 				VkSurfNative *tex = rec.mesh->GetTexture(grp.TexIdx);
 				if (tex && gc->IsValidSurface(tex) && tex->GetImageView() != VK_NULL_HANDLE)

@@ -42,6 +42,8 @@ struct VkSun {
 	float Inscatter = 0.0f;
 };
 
+class VkRayScene;
+
 /**
  * \brief Diffuse environment light at a point near a celestial body: what reaches a
  * surface from the sky and from the sunlit ground, in addition to direct sunlight.
@@ -127,6 +129,7 @@ public:
 	oapi::VulkanClient *GetClient() const { return gc; }
 	VkCelSphere *GetCelSphere() const { return celSphere.get(); }
 	VkMeshRenderer *GetMeshRenderer() const { return meshRenderer.get(); }
+	VkRayScene *GetRayScene() const { return rayScene.get(); }
 	VkPlanetRenderer *GetPlanetRenderer() const { return planetRenderer.get(); }
 
 	void NewVessel(OBJHANDLE hVessel);
@@ -222,6 +225,7 @@ private:
 	double bglvl = 0.0;
 	DWORD bg_rgba = 0xFF000000;
 	std::unique_ptr<VkCelSphere> celSphere;
+	std::unique_ptr<VkRayScene> rayScene; ///< null when the device has no ray queries
 	std::unique_ptr<VkMeshRenderer> meshRenderer;
 	std::unique_ptr<VkPlanetRenderer> planetRenderer;
 };

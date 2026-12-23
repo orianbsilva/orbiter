@@ -59,6 +59,8 @@ static_assert(sizeof(VkPlanetDrawUBO) == 320, "VkPlanetDrawUBO must match std140
  * \brief Manages NewPlanetBasic and PlanetRing pipelines, dynamic UBO ring buffers,
  * and per-frame (tDiff, tMask, tMicroA/B/C) descriptor caches for planetary rendering.
  */
+class VkRayScene;
+
 class VkPlanetRenderer {
 public:
 	VkPlanetRenderer() = default;
@@ -67,7 +69,7 @@ public:
 	VkPlanetRenderer(const VkPlanetRenderer &) = delete;
 	VkPlanetRenderer &operator=(const VkPlanetRenderer &) = delete;
 
-	bool Init(oapi::VulkanClient &gc, VkSwapchain &swap);
+	bool Init(oapi::VulkanClient &gc, VkSwapchain &swap, VkRayScene *ray = nullptr);
 	void Destroy();
 
 	bool IsInitialized() const { return ctx != nullptr && pipeLayout != VK_NULL_HANDLE; }
@@ -146,6 +148,7 @@ private:
 	oapi::VulkanClient *client = nullptr;
 	VkContext *ctx = nullptr;
 	VkSwapchain *swapchain = nullptr;
+	VkRayScene *rayScene = nullptr;
 
 	VkDeviceSize uboStride = 320;
 	VkSampler samplerClamp = VK_NULL_HANDLE;

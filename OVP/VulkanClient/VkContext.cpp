@@ -7,6 +7,7 @@
 
 #include "VkContext.h"
 #ifndef _WIN32
+#include <cstdlib>
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_vulkan.h>
 #endif
@@ -246,6 +247,27 @@ bool VkContext::SelectPhysicalDevice(int deviceIdx)
 	}
 	physicalDevice = *chosen;
 
+	// Ray queries are optional: used for sun shadows when the device has them
+	rayQuery = false;
+	if (!std::getenv("ORBITER_VK_NO_RAYQUERY") &&
+	    physicalDevice.enable_extension_if_present(VK_KHR_DEFERRED_HOST_OPERATIONS_EXTENSION_NAME) &&
+	    physicalDevice.enable_extension_if_present(VK_KHR_ACCELERATION_STRUCTURE_EXTENSION_NAME) &&
+	    physicalDevice.enable_extension_if_present(VK_KHR_RAY_QUERY_EXTENSION_NAME))
+	{
+		VkPhysicalDeviceBufferDeviceAddressFeatures bda{};
+		bda.sType               = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_BUFFER_DEVICE_ADDRESS_FEATURES;
+		bda.bufferDeviceAddress = VK_TRUE;
+		VkPhysicalDeviceAccelerationStructureFeaturesKHR asf{};
+		asf.sType                 = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ACCELERATION_STRUCTURE_FEATURES_KHR;
+		asf.accelerationStructure = VK_TRUE;
+		VkPhysicalDeviceRayQueryFeaturesKHR rqf{};
+		rqf.sType    = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_RAY_QUERY_FEATURES_KHR;
+		rqf.rayQuery = VK_TRUE;
+		rayQuery = physicalDevice.enable_extension_features_if_present(bda) &&
+			physicalDevice.enable_extension_features_if_present(asf) &&
+			physicalDevice.enable_extension_features_if_present(rqf);
+	}
+
 	const VkPhysicalDeviceProperties &p = physicalDevice.properties;
 	VkLogAlw("Using adapter '%s' (%s, VK %u.%u.%u, driver 0x%08X)",
 		p.deviceName, DeviceTypeName(p.deviceType),
@@ -296,6 +318,8 @@ bool VkContext::CreateAllocator()
 	aci.instance         = instance.instance;
 	aci.vulkanApiVersion = VK_API_VERSION_1_3;
 	aci.pVulkanFunctions = &funcs;
+	if (rayQuery)
+		aci.flags |= VMA_ALLOCATOR_CREATE_BUFFER_DEVICE_ADDRESS_BIT;
 
 	VkResult res = vmaCreateAllocator(&aci, &allocator);
 	if (res != VK_SUCCESS) {

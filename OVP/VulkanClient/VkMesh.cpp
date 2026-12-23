@@ -15,6 +15,14 @@
 #include <cmath>
 #include <cstring>
 
+// Static geometry doubles as input for ray-tracing acceleration structures when the device has them
+static VkBufferUsageFlags RayInputUsage(const VkContext &ctx)
+{
+	return ctx.RayQueryEnabled()
+		? (VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT)
+		: 0;
+}
+
 namespace {
 
 inline oapi::FVECTOR3 NormalizeSafe(const oapi::FVECTOR3 &v)
@@ -303,8 +311,8 @@ void VkMesh::BuildGroupFromSpec(DWORD idx, const MESHGROUPEX *mg)
 
 		const VkDeviceSize vbBytes = VkDeviceSize(geom->vtx.size()) * sizeof(VkNMVERTEX);
 		const VkDeviceSize ibBytes = VkDeviceSize(geom->idx.size()) * sizeof(uint16_t);
-		geom->staticVb.UploadStatic(*geom->ctx, geom->vtx.data(), vbBytes, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT);
-		geom->staticIb.UploadStatic(*geom->ctx, geom->idx.data(), ibBytes, VK_BUFFER_USAGE_INDEX_BUFFER_BIT);
+		geom->staticVb.UploadStatic(*geom->ctx, geom->vtx.data(), vbBytes, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | RayInputUsage(*geom->ctx));
+		geom->staticIb.UploadStatic(*geom->ctx, geom->idx.data(), ibBytes, VK_BUFFER_USAGE_INDEX_BUFFER_BIT | RayInputUsage(*geom->ctx));
 	}
 
 	rec.geom = std::move(geom);
@@ -656,7 +664,7 @@ int VkMesh::EditGroup(DWORD grpidx, GROUPEDITSPEC *ges)
 			cow->bbox = g.geom->bbox;
 			if (cow->ctx && cow->ctx->IsValid() && !cow->idx.empty()) {
 				const VkDeviceSize ibBytes = VkDeviceSize(cow->idx.size()) * sizeof(uint16_t);
-				cow->staticIb.UploadStatic(*cow->ctx, cow->idx.data(), ibBytes, VK_BUFFER_USAGE_INDEX_BUFFER_BIT);
+				cow->staticIb.UploadStatic(*cow->ctx, cow->idx.data(), ibBytes, VK_BUFFER_USAGE_INDEX_BUFFER_BIT | RayInputUsage(*cow->ctx));
 			}
 			g.geom = std::move(cow);
 		}

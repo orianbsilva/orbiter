@@ -12,6 +12,8 @@
 #include "VulkanClient.h"
 #include "Shaders/NewPlanetBasicVertSpv.h"
 #include "Shaders/NewPlanetBasicFragSpv.h"
+#include "Shaders/NewPlanetBasicRTFragSpv.h"
+#include "VkRayScene.h"
 #include "Shaders/PlanetRingVertSpv.h"
 #include "Shaders/PlanetRingFragSpv.h"
 #include <algorithm>
@@ -40,13 +42,14 @@ VkPlanetRenderer::~VkPlanetRenderer()
 	Destroy();
 }
 
-bool VkPlanetRenderer::Init(oapi::VulkanClient &gc, VkSwapchain &swap)
+bool VkPlanetRenderer::Init(oapi::VulkanClient &gc, VkSwapchain &swap, VkRayScene *ray)
 {
 	Destroy();
 
 	client    = &gc;
 	ctx       = gc.GetContext();
 	swapchain = &swap;
+	rayScene = ray;
 	if (!ctx || !ctx->IsValid())
 		return false;
 
@@ -242,10 +245,10 @@ bool VkPlanetRenderer::CreateSamplersAndLayouts()
 		return false;
 	}
 
-	const VkDescriptorSetLayout sets[2] = { uboSetLayout, texSetLayout };
+	const VkDescriptorSetLayout sets[3] = { uboSetLayout, texSetLayout, rayScene ? rayScene->SetLayout() : VK_NULL_HANDLE };
 	VkPipelineLayoutCreateInfo plci{};
 	plci.sType          = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
-	plci.setLayoutCount = 2;
+	plci.setLayoutCount = rayScene ? 3 : 2;
 	plci.pSetLayouts    = sets;
 	if (vkCreatePipelineLayout(dev, &plci, nullptr, &pipeLayout) != VK_SUCCESS) {
 		VkLogErr("VkPlanetRenderer: vkCreatePipelineLayout failed");
@@ -276,7 +279,9 @@ bool VkPlanetRenderer::EnsurePipelines()
 
 	const VkDevice dev = ctx->Device();
 	VkShaderModule vs = CreatePlanetShaderModule(dev, g_NewPlanetBasicVertSpv, sizeof(g_NewPlanetBasicVertSpv));
-	VkShaderModule fs = CreatePlanetShaderModule(dev, g_NewPlanetBasicFragSpv, sizeof(g_NewPlanetBasicFragSpv));
+	VkShaderModule fs = rayScene
+		? CreatePlanetShaderModule(dev, g_NewPlanetBasicRTFragSpv, sizeof(g_NewPlanetBasicRTFragSpv))
+		: CreatePlanetShaderModule(dev, g_NewPlanetBasicFragSpv, sizeof(g_NewPlanetBasicFragSpv));
 	VkShaderModule rvs = CreatePlanetShaderModule(dev, g_PlanetRingVertSpv, sizeof(g_PlanetRingVertSpv));
 	VkShaderModule rfs = CreatePlanetShaderModule(dev, g_PlanetRingFragSpv, sizeof(g_PlanetRingFragSpv));
 	if (vs == VK_NULL_HANDLE || fs == VK_NULL_HANDLE || rvs == VK_NULL_HANDLE || rfs == VK_NULL_HANDLE) {
@@ -663,6 +668,10 @@ bool VkPlanetRenderer::DrawTile(
 	vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipe);
 	vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeLayout, 0, 1, &uboSet, 1, &dynOffset);
 	vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeLayout, 1, 1, &texSet, 0, nullptr);
+	if (rayScene) {
+		const VkDescriptorSet raySet = rayScene->Set(frameIdx);
+		vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeLayout, 2, 1, &raySet, 0, nullptr);
+	}
 
 	const VkDeviceSize offset = 0;
 	vkCmdBindVertexBuffers(cmd, 0, 1, &tileMesh.vb.buffer, &offset);

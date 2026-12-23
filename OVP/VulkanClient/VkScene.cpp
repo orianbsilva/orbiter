@@ -8,6 +8,8 @@
 #include "VkScene.h"
 #include "VkCelSphere.h"
 #include "VkMeshRenderer.h"
+#include "VkRayScene.h"
+#include "VkContext.h"
 #include "VkPlanetRenderer.h"
 #include "VkVPlanet.h"
 #include "VkVVessel.h"
@@ -39,6 +41,7 @@ VkScene::~VkScene()
 	DeleteAllVisuals();
 	planetRenderer.reset();
 	meshRenderer.reset();
+	rayScene.reset();
 	celSphere.reset();
 }
 
@@ -86,14 +89,20 @@ void VkScene::Initialise()
 			VkLogWarn("VkScene: VkCelSphere initialisation incomplete");
 
 		if (VkSwapchain *swap = gc->GetSwapchain()) {
+			if (VkContext *vkctx = gc->GetContext(); vkctx && vkctx->RayQueryEnabled()) {
+				rayScene = std::make_unique<VkRayScene>();
+				if (!rayScene->Init(*vkctx))
+					rayScene.reset();
+			}
+
 			meshRenderer = std::make_unique<VkMeshRenderer>();
-			if (!meshRenderer->Init(*gc, *swap)) {
+			if (!meshRenderer->Init(*gc, *swap, rayScene.get())) {
 				VkLogWarn("VkScene: VkMeshRenderer initialisation failed");
 				meshRenderer.reset();
 			}
 
 			planetRenderer = std::make_unique<VkPlanetRenderer>();
-			if (!planetRenderer->Init(*gc, *swap)) {
+			if (!planetRenderer->Init(*gc, *swap, rayScene.get())) {
 				VkLogWarn("VkScene: VkPlanetRenderer initialisation failed");
 				planetRenderer.reset();
 			}
@@ -452,6 +461,8 @@ void VkScene::RenderMainScene(VkSwapchain &swapchain)
 			meshRenderer->BeginFrame(frameIdx);
 		if (planetRenderer)
 			planetRenderer->BeginFrame(frameIdx);
+		if (rayScene)
+			rayScene->BeginFrame(frameIdx);
 
 		for (VkVObject *vo : planetList) {
 			if (vo && vo->IsActive())
@@ -461,6 +472,10 @@ void VkScene::RenderMainScene(VkSwapchain &swapchain)
 			if (vo)
 				vo->PrepareRender(cmd, frameIdx, false);
 		}
+
+		// Visuals registered their shadow casters above; shaders trace against them from here on
+		if (rayScene)
+			rayScene->Build(cmd, frameIdx);
 	}
 
 	const VkClearColorValue clearCol = {

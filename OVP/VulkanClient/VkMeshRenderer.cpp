@@ -15,6 +15,8 @@
 #include "Shaders/BillboardFragSpv.h"
 #include "Shaders/MeshBasicVertSpv.h"
 #include "Shaders/MeshBasicFragSpv.h"
+#include "Shaders/MeshBasicRTFragSpv.h"
+#include "VkRayScene.h"
 #include <algorithm>
 #include <cstddef>
 #include <cstring>
@@ -41,9 +43,10 @@ VkMeshRenderer::~VkMeshRenderer()
 	Destroy();
 }
 
-bool VkMeshRenderer::Init(oapi::VulkanClient &gc, VkSwapchain &swap)
+bool VkMeshRenderer::Init(oapi::VulkanClient &gc, VkSwapchain &swap, VkRayScene *ray)
 {
 	Destroy();
+	rayScene = ray;
 
 	client = &gc;
 	ctx = gc.GetContext();
@@ -205,10 +208,10 @@ bool VkMeshRenderer::CreateSamplersAndLayouts()
 		return false;
 	}
 
-	const VkDescriptorSetLayout meshSets[2] = { uboSetLayout, texSetLayout };
+	const VkDescriptorSetLayout meshSets[3] = { uboSetLayout, texSetLayout, rayScene ? rayScene->SetLayout() : VK_NULL_HANDLE };
 	VkPipelineLayoutCreateInfo meshPlci{};
 	meshPlci.sType          = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
-	meshPlci.setLayoutCount = 2;
+	meshPlci.setLayoutCount = rayScene ? 3 : 2;
 	meshPlci.pSetLayouts    = meshSets;
 	if (vkCreatePipelineLayout(dev, &meshPlci, nullptr, &meshPipeLayout) != VK_SUCCESS) {
 		VkLogErr("VkMeshRenderer: vkCreatePipelineLayout(mesh) failed");
@@ -255,7 +258,9 @@ bool VkMeshRenderer::EnsurePipelines()
 
 	const VkDevice dev = ctx->Device();
 	VkShaderModule meshVs = VkCreateShaderModuleFromBytes(dev, g_MeshBasicVertSpv, sizeof(g_MeshBasicVertSpv));
-	VkShaderModule meshFs = VkCreateShaderModuleFromBytes(dev, g_MeshBasicFragSpv, sizeof(g_MeshBasicFragSpv));
+	VkShaderModule meshFs = rayScene
+		? VkCreateShaderModuleFromBytes(dev, g_MeshBasicRTFragSpv, sizeof(g_MeshBasicRTFragSpv))
+		: VkCreateShaderModuleFromBytes(dev, g_MeshBasicFragSpv, sizeof(g_MeshBasicFragSpv));
 	VkShaderModule bbVs   = VkCreateShaderModuleFromBytes(dev, g_BillboardVertSpv, sizeof(g_BillboardVertSpv));
 	VkShaderModule bbFs   = VkCreateShaderModuleFromBytes(dev, g_BillboardFragSpv, sizeof(g_BillboardFragSpv));
 	if (meshVs == VK_NULL_HANDLE || meshFs == VK_NULL_HANDLE ||
@@ -639,6 +644,10 @@ bool VkMeshRenderer::DrawMeshGroup(
 	vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipe);
 	vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, meshPipeLayout, 0, 1, &uboSet, 1, &dynOffset);
 	vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, meshPipeLayout, 1, 1, &texSet, 0, nullptr);
+	if (rayScene) {
+		const VkDescriptorSet raySet = rayScene->Set(frameIdx);
+		vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, meshPipeLayout, 2, 1, &raySet, 0, nullptr);
+	}
 	return mesh.BindAndDrawGroup(cmd, grpIdx, frameIdx);
 }
 

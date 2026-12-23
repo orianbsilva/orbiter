@@ -54,6 +54,8 @@ static_assert(sizeof(VkMeshDrawUBO) == 288, "VkMeshDrawUBO must match std140 lay
  * \brief Manages MeshBasic and Billboard Vulkan pipelines, dynamic UBO ring buffers,
  * and per-frame sampled texture descriptor caches for Phase 2 scene rendering.
  */
+class VkRayScene;
+
 class VkMeshRenderer {
 public:
 	VkMeshRenderer() = default;
@@ -62,7 +64,8 @@ public:
 	VkMeshRenderer(const VkMeshRenderer &) = delete;
 	VkMeshRenderer &operator=(const VkMeshRenderer &) = delete;
 
-	bool Init(oapi::VulkanClient &gc, VkSwapchain &swap);
+	/// \a ray is the ray-traced scene shaders query for sun shadows, or null without ray tracing.
+	bool Init(oapi::VulkanClient &gc, VkSwapchain &swap, VkRayScene *ray = nullptr);
 	void Destroy();
 
 	bool IsInitialized() const { return ctx != nullptr && meshPipeLayout != VK_NULL_HANDLE; }
@@ -151,6 +154,7 @@ private:
 	oapi::VulkanClient *client = nullptr;
 	VkContext *ctx = nullptr;
 	VkSwapchain *swapchain = nullptr;
+	VkRayScene *rayScene = nullptr;
 
 	VkDeviceSize uboStride = 256;
 	VkSampler samplerWrap = VK_NULL_HANDLE;

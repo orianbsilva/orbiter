@@ -11,6 +11,7 @@
 #include "VkVPlanet.h"
 #include "VkMesh.h"
 #include "VkMeshRenderer.h"
+#include "VkRayScene.h"
 #include "VkPad.h"
 #include "VkSurface.h"
 #include "VkSwapchain.h"
@@ -72,12 +73,17 @@ void VkVBase::PrepareRender(VkCommandBuffer cmd, uint32_t frameIdx, bool interna
 		return;
 	oapi::VulkanClient *client = scn->GetClient();
 
+	VkRayScene *ray = scn->GetRayScene();
 	for (Structure &s : meshes) {
 		s.mesh->SyncDynamicBuffers(frameIdx);
 		const DWORD nGrp = s.mesh->GetGroupCount();
 		for (DWORD g = 0; g < nGrp; ++g) {
 			const VkMesh::GroupRec *grp = s.mesh->GetGroupRec(g);
-			if (!grp || grp->TexIdx == 0)
+			if (!grp)
+				continue;
+			if (ray && !(grp->UsrFlag & 0x3u) && !s.mesh->IsGroupAdditive(g) && !s.mesh->IsGroupTranslucent(g))
+				ray->AddInstance(grp->geom, s.mesh->GetGroupWorldMatrix(g, mWorld));
+			if (grp->TexIdx == 0)
 				continue;
 			VkSurfNative *tex = s.mesh->GetTexture(grp->TexIdx);
 			if (tex && client->IsValidSurface(tex) && tex->GetImageView() != VK_NULL_HANDLE)

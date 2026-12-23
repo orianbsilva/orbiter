@@ -48,6 +48,8 @@ public:
 	uint32_t PresentQueueFamily() const { return presentFamily; }
 	const VkPhysicalDeviceProperties &Properties() const { return physicalDevice.properties; }
 	bool ValidationEnabled() const { return validationEnabled; }
+	/// True when the device was created with VK_KHR_ray_query and acceleration structures.
+	bool RayQueryEnabled() const { return rayQuery; }
 
 private:
 	bool CreateInstance(bool enableValidation);
@@ -66,6 +68,7 @@ private:
 	uint32_t graphicsFamily = 0;
 	uint32_t presentFamily = 0;
 	bool validationEnabled = false;
+	bool rayQuery = false;
 };
 
 #endif // !__VKCLIENT_VKCONTEXT_H
