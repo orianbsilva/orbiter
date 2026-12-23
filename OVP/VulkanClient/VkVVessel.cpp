@@ -1025,27 +1025,40 @@ void VkVVessel::RenderExhaust(VkCommandBuffer cmd)
 		VECTOR3 tdir = crossp(cdir, sdir);
 		normalise(tdir);
 
-		// Plume seen from the side, and the flare seen down the nozzle
-		const double flarescale = 7.0;
+		// The flame is a light source and the scene is in linear light, so it is drawn brighter
+		// than white and the glow around it is left to the bloom of the lens: a wide plume, a
+		// narrow hot core inside it, and a small flare where the nozzle is seen end on.
+		// (The glow used to be painted on as a disc seven nozzles wide, which hid the vessel.)
+		const double flarescale = 2.2;
 		const VECTOR3 s = sdir * es.wsize, e = edir * es.lsize;
+		const VECTOR3 sc = s * 0.42, ec = e * 0.55;
 		const VECTOR3 sf = s * flarescale, tf = tdir * (es.wsize * flarescale);
-		const VECTOR3 corner[8] = {
+		const VECTOR3 corner[12] = {
 			ref + s, ref + s + e, ref - s + e, ref - s,
+			ref + sc, ref + sc + ec, ref - sc + ec, ref - sc,
 			ref - sf + tf, ref + sf + tf, ref + sf - tf, ref - sf - tf
 		};
-		static const float uv[8][2] = {
+		static const float uv[12][2] = {
+			{ 0.24f, 0.0f }, { 0.24f, 1.0f }, { 0.01f, 1.0f }, { 0.01f, 0.0f },
 			{ 0.24f, 0.0f }, { 0.24f, 1.0f }, { 0.01f, 1.0f }, { 0.01f, 0.0f },
 			{ 0.50390625f, 0.00390625f }, { 0.99609375f, 0.00390625f },
 			{ 0.99609375f, 0.49609375f }, { 0.50390625f, 0.49609375f }
 		};
-		VkFxVertex v[8];
-		for (int k = 0; k < 8; ++k) {
+		// display-referred gain per quad (the shader raises it to linear light) and opacity
+		static const float gain[3][4] = {
+			{ 1.5f, 1.5f, 1.5f, 1.0f },   // plume
+			{ 2.4f, 2.5f, 2.8f, 1.0f },   // core
+			{ 1.6f, 1.6f, 1.7f, 0.55f }   // flare
+		};
+		VkFxVertex v[12];
+		for (int k = 0; k < 12; ++k) {
+			const float *g = gain[k / 4];
 			toWorld(corner[k], v[k]);
 			v[k].u = uv[k][0]; v[k].v = uv[k][1];
-			v[k].r = v[k].g = v[k].b = 1.0f;
-			v[k].a = float(alpha);
+			v[k].r = g[0]; v[k].g = g[1]; v[k].b = g[2];
+			v[k].a = float(alpha) * g[3];
 		}
-		renderer->DrawQuads(cmd, frameIdx, true, tex->GetImageView(), *scn->GetProjectionViewMatrix(), v, 2);
+		renderer->DrawQuads(cmd, frameIdx, true, tex->GetImageView(), *scn->GetProjectionViewMatrix(), v, 3);
 	}
 }
 
