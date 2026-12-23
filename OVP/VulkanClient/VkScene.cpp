@@ -567,6 +567,9 @@ void VkScene::RenderMainScene(VkSwapchain &swapchain)
 		}
 		PopCameraFrustumLimits();
 	}
+
+	// The 3-D scene is complete: map it to the display target the overlays draw on
+	swapchain.ResolveHdr();
 }
 
 void VkScene::RenderOverlay()
@@ -896,7 +899,7 @@ VkEnvLight VkScene::ComputeEnvLight(const VECTOR3 &gpos) const
 		skyCol = (atm->color0 / m) * 0.65 + _V(0.35, 0.35, 0.35);
 	}
 
-	const double skyGain = 0.38 * skyK;
+	const double skyGain = 0.20 * skyK; // sky irradiance relative to direct sunlight, in linear light
 	env.sky = oapi::FVECTOR4((float)(skyCol.x * skyGain), (float)(skyCol.y * skyGain), (float)(skyCol.z * skyGain), 0.0f);
 
 	// Ground albedo: vegetated/ocean worlds reflect a bit more than bare regolith

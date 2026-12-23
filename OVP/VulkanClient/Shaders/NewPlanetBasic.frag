@@ -28,6 +28,9 @@ layout(location = 3) in vec3 inPlGeo;
 
 layout(location = 0) out vec4 outColor;
 
+// Display-referred colour to linear light (the scene target is linear)
+vec3 ToLinear(vec3 c) { return pow(max(c, vec3(0.0)), vec3(2.2)); }
+
 #ifdef RAY_SHADOWS
 #extension GL_EXT_ray_query : require
 layout(set = 2, binding = 0) uniform accelerationStructureEXT uRayScene;
@@ -119,7 +122,7 @@ void main()
 			float limb = pow(1.0 - fDCN, 3.0) * term;
 			cLit = mix(cLit, ubo.atmoColor.rgb * sunTint, clamp(limb * 0.45, 0.0, 0.65));
 		}
-		outColor = vec4(clamp(cLit, 0.0, 1.0), clamp(cCloud.a * ubo.flags1.z, 0.0, 1.0));
+		outColor = vec4(ToLinear(clamp(cLit, 0.0, 1.0)), clamp(cCloud.a * ubo.flags1.z, 0.0, 1.0));
 		return;
 	}
 
@@ -164,6 +167,9 @@ void main()
 		}
 	}
 
+	// From here on: linear light
+	cTex.rgb = ToLinear(cTex.rgb);
+
 	float fDNS = dot(nrmW, toSun);
 	// Shadows cast on the ground by vessels and structures (geometric normal for the ray offset)
 	float fShadow = (fDNS > 0.0) ? SunVisibility(inPosW, nvrW, toSun) : 1.0;
@@ -181,10 +187,10 @@ void main()
 		float sunVis = smoothstep(-0.10, 0.16, fDPS);
 		float slopeLit = max(0.0, fDNS) * smoothstep(-0.08, 0.08, fDPS) * fShadow;
 		// Direct sunlight only; what reaches shadowed ground is added below as sky light
-		float fDiff = mix(slopeLit, max(0.0, fDPS) * fShadow, fWater) * 0.92;
+		float fDiff = mix(slopeLit, max(0.0, fDPS) * fShadow, fWater);
 
 		float sunset = smoothstep(0.25, -0.05, fDPS) * smoothstep(-0.15, 0.04, fDPS);
-		vec3 sunTint = mix(ubo.sunColor.rgb, ubo.horizonColor.rgb, sunset * 0.55);
+		vec3 sunTint = ToLinear(mix(ubo.sunColor.rgb, ubo.horizonColor.rgb, sunset * 0.55));
 
 		vec3 vH = normalize(vRay + toSun);
 		float ndh = max(0.0, dot(nrmW, vH));
@@ -194,7 +200,7 @@ void main()
 
 		// Sky light: sunlight scattered by the atmosphere, so it carries the sky's hue,
 		// fades with the sun and is all that lights ground in shadow
-		vec3 cSky = mix(ubo.atmoColor.rgb, vec3(1.0), 0.3) * (0.24 * sunVis) * mix(ubo.sunColor.rgb, ubo.horizonColor.rgb, sunset * 0.3);
+		vec3 cSky = ToLinear(mix(ubo.atmoColor.rgb, vec3(1.0), 0.3)) * (0.20 * sunVis);
 		vec3 cLit = cTex.rgb * (sunTint * fDiff + cSky);
 		cLit += sunTint * spec * 1.15;
 
@@ -205,17 +211,17 @@ void main()
 		float airMass = pow(1.0 - fDCN, 2.4);
 		float dstFog = 1.0 - exp(-dist * 3.5e-6 * (1.0 - 0.75 * spaceBlend));
 		float hazeMix = mix(dstFog, airMass * 0.78, spaceBlend);
-		vec3 cHaze = mix(ubo.atmoColor.rgb, ubo.horizonColor.rgb, sunset * 0.5) * sunVis;
+		vec3 cHaze = ToLinear(mix(ubo.atmoColor.rgb, ubo.horizonColor.rgb, sunset * 0.5) * sunVis);
 		cLit = mix(cLit, cHaze, clamp(hazeMix, 0.0, 0.82));
 		cLit += cityLights;
 
-		outColor = vec4(clamp(cLit, 0.0, 1.0), 1.0);
+		outColor = vec4(max(cLit, vec3(0.0)), 1.0);
 	} else {
 		float term = smoothstep(-0.04, 0.04, fDPS);
 		float ndl = max(0.0, fDNS);
 		float lommel = (2.0 * ndl) / max(ndl + fDCN + 0.35, 0.001);
 		float opposition = 1.0 + 0.12 * pow(clamp(-fDRS, 0.0, 1.0), 4.0);
-		vec3 cLit = cTex.rgb * (ubo.sunColor.rgb * clamp(lommel, 0.0, 1.25) * term * opposition * fShadow);
-		outColor = vec4(clamp(cLit, 0.0, 1.0), 1.0);
+		vec3 cLit = cTex.rgb * (ToLinear(ubo.sunColor.rgb) * clamp(lommel, 0.0, 1.25) * term * opposition * fShadow);
+		outColor = vec4(max(cLit, vec3(0.0)), 1.0);
 	}
 }

@@ -185,7 +185,7 @@ bool VkCelSphere::CreatePipelines()
 	VkContext *ctx = gc->GetContext();
 	VkSwapchain *swap = gc->GetSwapchain();
 	const VkDevice dev = ctx->Device();
-	const VkFormat colorFmt = swap->SceneFormat();
+	const VkFormat colorFmt = swap->Scene3DFormat();
 	const VkFormat depthFmt = swap->DepthFormat();
 	const VkFormat stencilFmt = swap->SceneStencilFormat();
 

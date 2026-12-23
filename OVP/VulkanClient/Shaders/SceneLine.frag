@@ -15,7 +15,10 @@ layout(push_constant) uniform SceneLinePushConstants {
 
 layout(location = 0) out vec4 outColor;
 
+// Display-referred colour to linear light (the scene target is linear)
+vec3 ToLinear(vec3 c) { return pow(max(c, vec3(0.0)), vec3(2.2)); }
+
 void main()
 {
-	outColor = pc.vColor;
+	outColor = vec4(ToLinear(pc.vColor.rgb), pc.vColor.a);
 }

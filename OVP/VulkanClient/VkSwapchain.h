@@ -62,6 +62,12 @@ public:
 	VkImage SceneImage() const { return sceneImage; }
 	VkImageView SceneImageView() const { return sceneView; }
 	VkFormat SceneFormat() const { return sceneFormat; }
+	/// Format of the target the 3-D scene is drawn to: linear light, values above 1 allowed.
+	VkFormat Scene3DFormat() const { return hdrFormat; }
+	/// Map the HDR scene to the display target. Overlays and blits go on top of the result.
+	void ResolveHdr();
+	void SetExposure(float e) { exposure = e; }
+	float Exposure() const { return exposure; }
 	VkExtent2D SceneExtent() const { return sceneExtent; }
 	VkImageLayout SceneLayout() const { return sceneLayout; }
 
@@ -150,6 +156,23 @@ private:
 	VkFormat sceneFormat = VK_FORMAT_B8G8R8A8_UNORM;
 	VkExtent2D sceneExtent{ 0, 0 };
 	VkImageLayout sceneLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+
+	// HDR scene target and the pass that maps it to sceneImage
+	bool EnsureTonemapPipeline();
+	void DestroyTonemap();
+	VkImage hdrImage = VK_NULL_HANDLE;
+	VkImageView hdrView = VK_NULL_HANDLE;
+	VmaAllocation hdrAlloc = VK_NULL_HANDLE;
+	VkFormat hdrFormat = VK_FORMAT_R16G16B16A16_SFLOAT;
+	VkImageLayout hdrLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+	bool hdrPending = false;
+	float exposure = 1.0f;
+	VkSampler tmSampler = VK_NULL_HANDLE;
+	VkDescriptorSetLayout tmSetLayout = VK_NULL_HANDLE;
+	VkDescriptorPool tmPool = VK_NULL_HANDLE;
+	VkDescriptorSet tmSet = VK_NULL_HANDLE;
+	VkPipelineLayout tmPipeLayout = VK_NULL_HANDLE;
+	VkPipeline tmPipe = VK_NULL_HANDLE;
 
 	VkImage depthImage = VK_NULL_HANDLE;
 	VkImageView depthView = VK_NULL_HANDLE;

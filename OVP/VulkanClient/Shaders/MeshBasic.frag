@@ -30,6 +30,9 @@ layout(location = 2) in vec2 vUV;
 
 layout(location = 0) out vec4 outColor;
 
+// Display-referred colour to linear light (the scene target is linear)
+vec3 ToLinear(vec3 c) { return pow(max(c, vec3(0.0)), vec3(2.2)); }
+
 #ifdef RAY_SHADOWS
 #extension GL_EXT_ray_query : require
 layout(set = 2, binding = 0) uniform accelerationStructureEXT uRayScene;
@@ -59,15 +62,18 @@ vec3 SafeNormalize(vec3 v, vec3 fallback)
 void main()
 {
 	vec4 cDiff = (ubo.flags.y > 0.5) ? texture(uTex, vUV) : vec4(1.0);
+	cDiff.rgb = ToLinear(cDiff.rgb);
+	vec3 mDiffuse = ToLinear(ubo.matDiffuse.rgb);
+	vec3 mEmissive = ToLinear(ubo.matEmissive.rgb);
 
 	if (ubo.flags.z > 0.5) {
 		if (ubo.flags.w > 0.5)
 			cDiff.rgb = vec3(1.0);
-		cDiff.rgb *= clamp(ubo.matDiffuse.rgb + ubo.matEmissive.rgb, 0.0, 1.0);
+		cDiff.rgb *= ToLinear(clamp(ubo.matDiffuse.rgb + ubo.matEmissive.rgb, 0.0, 1.0));
 	} else {
 		vec3 nrmW = SafeNormalize(vNormalW, vec3(0.0, 1.0, 0.0));
 		vec3 sDir = SafeNormalize(ubo.sunDir.xyz, vec3(0.0, 0.0, 1.0));
-		vec3 cSun = clamp(ubo.sunColor.rgb, 0.0, 1.0);
+		vec3 cSun = ToLinear(ubo.sunColor.rgb);
 		float dLN = clamp(-dot(sDir, nrmW), 0.0, 1.0);
 		if (dLN > 0.0)
 			dLN *= SunVisibility(-vToCamW, nrmW, -sDir);
@@ -83,10 +89,8 @@ void main()
 			env = mix(ubo.groundLight.rgb, ubo.skyLight.rgb, hemi) * cSun;
 		}
 
-		vec3 lit = (ubo.matDiffuse.rgb * (dLN * cSun + env)) +
-			(ubo.matAmbient.rgb * ubo.sunDir.w) +
-			ubo.matEmissive.rgb;
-		cDiff.rgb *= clamp(lit, 0.0, 1.0);
+		// No clamp: the scene target holds light, the tone curve deals with the range
+		cDiff.rgb *= mDiffuse * (dLN * cSun + env) + mEmissive;
 
 		vec3 camD = SafeNormalize(vToCamW, vec3(0.0, 0.0, -1.0));
 		vec3 hlfW = SafeNormalize(camD - sDir, nrmW);
@@ -94,7 +98,7 @@ void main()
 		if (dLN > 0.0 && ubo.matSpecular.a >= 0.1)
 			fSun = pow(clamp(dot(hlfW, nrmW), 0.0, 1.0), max(ubo.matSpecular.a, 1.0));
 
-		cDiff.rgb += ubo.matSpecular.rgb * (fSun * cSun);
+		cDiff.rgb += ToLinear(ubo.matSpecular.rgb) * (fSun * cSun);
 	}
 
 	cDiff.rgb *= ubo.sunColor.w;

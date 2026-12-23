@@ -13,7 +13,11 @@ layout(location = 0) in vec2 vUV;
 layout(location = 1) in vec4 vColor;
 layout(location = 0) out vec4 outColor;
 
+// Display-referred colour to linear light (the scene target is linear)
+vec3 ToLinear(vec3 c) { return pow(max(c, vec3(0.0)), vec3(2.2)); }
+
 void main()
 {
-	outColor = texture(uTex, vUV) * vColor;
+	vec4 c = texture(uTex, vUV) * vColor;
+	outColor = vec4(ToLinear(c.rgb), c.a);
 }

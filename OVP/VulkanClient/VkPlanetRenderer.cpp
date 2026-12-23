@@ -263,7 +263,7 @@ bool VkPlanetRenderer::EnsurePipelines()
 	if (!ctx || !ctx->IsValid() || !swapchain)
 		return false;
 
-	const VkFormat colorFmt   = swapchain->SceneFormat();
+	const VkFormat colorFmt   = swapchain->Scene3DFormat();
 	const VkFormat depthFmt   = swapchain->DepthFormat();
 	const VkFormat stencilFmt = swapchain->SceneStencilFormat();
 

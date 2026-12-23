@@ -25,6 +25,9 @@ layout(location = 4) in vec3 inLocalPos;
 
 layout(location = 0) out vec4 outColor;
 
+// Display-referred colour to linear light (the scene target is linear)
+vec3 ToLinear(vec3 c) { return pow(max(c, vec3(0.0)), vec3(2.2)); }
+
 void main()
 {
 	vec4 color;
@@ -64,5 +67,5 @@ void main()
 	}
 
 	color.rgb *= ubo.sunColor.rgb;
-	outColor = vec4(clamp(color.rgb, 0.0, 1.0), color.a);
+	outColor = vec4(ToLinear(clamp(color.rgb, 0.0, 1.0)), color.a);
 }
